@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {TOPICS,localizationNews,localizationAllowed,newsTag,reliability,digestCaption,preferenceBonus} from '../src/channel-features.js';
+import {applyChoice,menu,positiveReactions,receiveWebhook,webhookSecret,setupWebhook,MAX_PRIVATE_BATCH,sameChannel} from '../src/audience.js';
+import {minimumRequirements,requirementsFooter} from '../src/game-details.js';
+import {composePost} from '../src/telegram.js';
+const a={title:'Doom release date announced',description:'The developer confirmed the date.',source:'Gematsu',url:'https://www.gematsu.com/story'};
+test('navigation and status are last, no source links',()=>{
+ const text=composePost({headline:'Новая игра Doom',body:'Объявлена дата выхода игры.'},a);
+ assert.match(text,/#Релизы\n✅ Официально подтверждено$/u);assert.ok(!text.includes(a.url));
+ assert.equal(reliability({...a,title:'Doom reportedly delayed'}),'⚠️ Пока не подтверждено');
+ assert.equal(reliability({...a,title:'Doom rumor debunked'}),'❌ Информация опровергнута');
+ assert.equal(reliability({...a,description:'A news report.'}),'⚠️ Пока не подтверждено');
+});
+test('minimum system requirements are four separate fields, incomplete values omitted',()=>{
+ const r=minimumRequirements('<strong>Minimum:</strong><ul><li><strong>Processor:</strong> Intel Core i5-8400</li><li><strong>Graphics:</strong> GTX 1060</li><li><strong>Memory:</strong> 16 GB RAM</li><li><strong>Storage:</strong> 80 GB available space</li></ul>');
+ assert.deepEqual(r,{cpu:'Intel Core i5-8400',gpu:'GTX 1060',ram:'16 ГБ',disk:'80 ГБ свободного места'});
+ assert.match(requirementsFooter(r),/Процессор: Intel Core i5-8400\nВидеокарта: GTX 1060\nОперативная память: 16 ГБ\nМесто на диске: 80 ГБ/);
+ assert.equal(minimumRequirements('Memory: 16 GB'),null);
+});
+test('localization cap and distinction from incidental language support',()=>{
+ assert.equal(localizationNews({...a,title:'Doom adds Russian voice acting'}),true);
+ assert.equal(localizationNews({...a,title:'Doom Russian voice acting fan-made mod released'}),false);
+ assert.equal(localizationNews({...a,title:'Doom launches on PC',description:'Russian language support.'}),false);
+ assert.equal(localizationAllowed([]),false);
+ assert.equal(localizationAllowed(Array.from({length:19},()=>({localization:0}))),true);
+ assert.equal(localizationAllowed([{localization:1},...Array.from({length:18},()=>({localization:0}))]),false);
+});
+test('audience never dominates and no votes means no bonus',()=>{
+ assert.equal(preferenceBonus({},[]).free,0);
+ const stats={free:{votes:50,totalVotes:100,posts:10,average:3,baseline:1}};
+ assert.equal(preferenceBonus(stats,[]).free,2);
+ assert.equal(preferenceBonus(stats,['free','free']).free,0);
+ assert.equal(preferenceBonus({free:{votes:2,totalVotes:2}},[]).free,0);
+});
+test('private menu supports multiple choices, idempotent changes and opt-out',()=>{
+ let mask=applyChoice(0,'⬜ '+TOPICS[0].label);
+ mask=applyChoice(mask,'⬜ '+TOPICS[3].label);
+ assert.equal(mask,9);assert.equal(applyChoice(mask,'⬜ '+TOPICS[3].label),9);
+ assert.equal(menu(mask).keyboard[0][0].text,'✅ '+TOPICS[0].label);
+ assert.equal(applyChoice(mask,'✅ '+TOPICS[0].label),8);
+ assert.equal(applyChoice(mask,'/stop'),0);assert.equal(MAX_PRIVATE_BATCH,8);
+});
+test('reaction snapshots count only positive aggregate emoji; channel identity is checked',()=>{
+ assert.equal(positiveReactions([{type:{type:'emoji',emoji:'👍'},total_count:3},{type:{type:'emoji',emoji:'👎'},total_count:9},{type:{type:'paid'},total_count:999}]),3);
+ assert.equal(sameChannel({username:'Games'},'@games'),true);assert.equal(sameChannel({id:-100123},'-100123'),true);assert.equal(sameChannel({username:'other'},'@games'),false);
+});
+test('webhook rejects forged events and setup never exposes bot secret',async()=>{
+ const env={TELEGRAM_BOT_TOKEN:'fake-token',DB:{}};
+ const r=await receiveWebhook(new Request('https://worker.test/telegram-webhook',{method:'POST',body:'{}'}),env,async()=>assert.fail('unauthorized'));
+ assert.equal(r.status,403);
+ assert.equal(await setupWebhook(env,'https://worker.test',async(url,o)=>{const p=JSON.parse(o.body);assert.equal(p.url,'https://worker.test/telegram-webhook');assert.equal(p.secret_token,await webhookSecret('fake-token'));assert.ok(p.allowed_updates.includes('message_reaction_count'));return Response.json({ok:true,result:true});}),true);
+});
+test('daily recap uses at most five unique published headlines, never makes up news',()=>{
+ const rows=Array.from({length:8},(_,i)=>({headline:'Новость '+i,priority:i,created_at:'2026-11-30T10:00:00Z'}));
+ const text=digestCaption(rows);assert.equal(text.match(/•/g).length,5);assert.match(text,/Новость 7/);assert.match(text,/#ИтогиДня$/);assert.equal(digestCaption(rows.slice(0,2)),'');
+});

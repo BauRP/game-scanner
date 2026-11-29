@@ -3,6 +3,7 @@ import { SOURCES, FEEDS, sourceByName } from './sources.js';
 import {assessArticle,playerBonusPriority,newsPriority,eventRoundup} from './editorial.js';
 import {steamIds} from './game-details.js';
 import {videoUrls} from './video.js';
+import {topicFor} from './channel-features.js';
 
 const MAX_FEED_BYTES = 750000;
 const MAX_ITEMS_PER_FEED = 20;
@@ -88,7 +89,7 @@ export function eligible(item,now,maxAgeHours=72) {
   const age=now-item.publishedAt;
   return age>=-900000&&age<=maxAgeHours*3600000&&!/^(review|opinion|best deals|sponsored):/i.test(item.title);
 }
-export function rankNews(items,qualityBonus=()=>0,quality={},assess=assessArticle) {
+export function rankNews(items,qualityBonus=()=>0,quality={},assess=assessArticle,audience={}) {
   const score=(a)=>{
     const all=(a.title+' '+a.description).toLowerCase();
     let n=a.publishedAt/3600000+qualityBonus(quality[a.source])+(sourceByName(a.source)?.priority||0)+(a.imageCandidates?.length||a.image?6:0);
@@ -97,7 +98,7 @@ export function rankNews(items,qualityBonus=()=>0,quality={},assess=assessArticl
     if(/sale|deal|discount|hardware|gift card|coupon/i.test(all))n-=8;
     return n;
   };
-  return items.map(a=>({a,score:score(a),bonus:newsPriority(a,assess(a))})).sort((a,b)=>b.bonus-a.bonus||b.score-a.score).map(x=>x.a);
+  return items.map(a=>{const e=assess(a);return {a,score:score(a)+Math.max(0,Math.min(2,Number(audience[topicFor(a,e)?.key]||0)||0)),bonus:newsPriority(a,e)};}).sort((a,b)=>b.bonus-a.bonus||b.score-a.score).map(x=>x.a);
 }
 // Validate the feed root, not arbitrary HTML fragments embedded in RSS descriptions.
 export function isFeedXml(xml){
