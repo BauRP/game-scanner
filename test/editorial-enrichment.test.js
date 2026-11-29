@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {steamIds,exactDate,gameFacts,gameFooter,calendarCaption,calendarEntries} from '../src/game-details.js';
+import {steamIds,exactDate,gameFacts,gameFooter,calendarCaption,calendarEntries,discoverRelease} from '../src/game-details.js';
 import {approvedVideo,videoUrls,verifiedVideoUrl} from '../src/video.js';
 import {weeklySlot,publishWeekly,POLL_OPTIONS} from '../src/weekly.js';
+import {rareProject,newsPriority} from '../src/editorial.js';
 import {rankNews,parseFeed} from '../src/news.js';
 import {photoCandidates} from '../src/photo-selection.js';
 import {composePost,publishPost} from '../src/telegram.js';
@@ -87,4 +88,20 @@ test('unverified video cannot bypass size check even if URL approved',async()=>{
 });
 test('weekly slot never sends after the reserved hour expires',async()=>{
  const r=await publishWeekly(env,now,fetch,{clock:()=>now+3600000,telegramCall:async()=>assert.fail('late delivery')});assert.equal(r.status,'hour_expired');
+});
+
+test('rare projects can be found from their description without promoting generic lists',()=>{
+ const rare={...article,title:'New platformer reveals gameplay trailer',description:'A solo developer created an unusual adventure.'};
+ const list={...rare,title:'Top 10 indie games to buy'};
+ assert.equal(rareProject(rare),true);assert.equal(newsPriority(rare),1);assert.equal(rareProject(list),false);
+ assert.ok(newsPriority({...article,title:'GTA VI release date announced'})>newsPriority(rare));
+ assert.ok(newsPriority({...article,title:'Doom free weekend',description:'Play for free this weekend.'})>newsPriority({...article,title:'GTA VI release date announced'}));
+});
+test('calendar discovers an unselected upcoming hit with at most one store request',async()=>{
+ const upcoming=structuredClone(details);upcoming[123].data.release_date={coming_soon:true,date:'Dec 15, 2026'};
+ const saved=[];let calls=0;
+ const db={prepare(sql){return {run:async()=>({}),bind(...args){return {run:async()=>{if(sql.startsWith('INSERT'))saved.push(args);return {};}};}};}};
+ const f=await discoverRelease([article],db,now,async()=>{calls++;return Response.json(upcoming);});
+ assert.equal(f.releaseDate,'2026-12-15');assert.equal(calls,1);assert.equal(saved[0][2],'2026-12-15');
+ assert.equal(await discoverRelease([article],db,now,async()=>assert.fail('excluded ID'),['123']),null);
 });

@@ -119,12 +119,20 @@ export function assessArticle(article){
 export function eventRoundup(article){
  return /\b(?:state of play|game awards|summer game fest|gamescom|nintendo direct|xbox games showcase|pc gaming show|developer direct|tokyo game show)\b/i.test(article?.title||'')&&/\b(?:everything announced|all (?:the )?announcements|roundup|recap|highlights|all (?:the )?reveals|what was announced)\b/i.test(article?.title||'');
 }
+export function rareProject(article){
+ const title=String(article?.title||''),context=title+' '+String(article?.description||'');
+ const independent=/\b(?:indie|independent (?:game|studio|developer)|solo (?:developer|dev)|one[- ]person (?:studio|team)|one[- ]man (?:team|studio)|fan[- ]made|fan project|experimental game|unusual game|unique mechanic)\b/i.test(context);
+ const event=/\b(?:gameplay|trailer|demo|revealed|announced|launches|released|playtest|coming to steam|release date|steam next fest)\b/i.test(context);
+ const specific=/\b(?:game|gameplay|platformer|rogueli(?:ke|te)|RPG|shooter|simulation|puzzle|adventure|strategy|survival|horror|metroidvania|visual novel|deckbuilder|city builder)\b/i.test(context);
+ const excluded=/\b(?:best (?:indie )?games|top \d+|roundup|gift card|bundle|sponsored|interview|opinion)\b/i.test(title);
+ return independent&&event&&specific&&!excluded;
+}
 export function newsPriority(article,editorial=assessArticle(article)){
  if(!editorial.eligible||editorial.rumor)return 0;
- if(playerBonusPriority(article,editorial))return 2;
+ if(playerBonusPriority(article,editorial))return 3;
  const title=String(article?.title||'');
- if(eventRoundup(article)||/\b(?:major outage|security breach|gamebreaking|studio closure|studio shuts|officially cancelled)\b/i.test(title))return 1;
- if(/\b(?:grand theft auto|GTA|resident evil|elden ring|witcher|cyberpunk|half[- ]life|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|hollow knight|baldur.s gate|mass effect|silent hill|death stranding)\b/i.test(title)&&/\b(?:release date|launch date|trailer|gameplay reveal|delayed|announced|major update|launches|released)\b/i.test(title))return 1;
- if(/\b(?:indie|independent|solo developer|fan[- ]made|fan project|unusual|unique mechanic|experimental game)\b/i.test(title)&&/\b(?:gameplay|trailer|demo|revealed|announced|launches|released|playtest)\b/i.test(title))return 1;
+ if(eventRoundup(article)||/\b(?:major outage|security breach|gamebreaking|studio closure|studio shuts|officially cancelled)\b/i.test(title))return 2;
+ if(/\b(?:grand theft auto|GTA|resident evil|elden ring|witcher|cyberpunk|half[- ]life|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|hollow knight|baldur.s gate|mass effect|silent hill|death stranding)\b/i.test(title)&&/\b(?:release date|launch date|trailer|gameplay reveal|delayed|announced|major update|launches|released)\b/i.test(title))return 2;
+ if(rareProject(article))return 1;
  return 0;
 }

@@ -8,9 +8,9 @@ import {previewHtml,previewStatus,createAiPreview,refreshPreviewImage} from './p
 import {usageStatus} from './usage.js';
 import {russianDraftProblem} from './translator.js';
 import {publishPost,telegramCall} from './telegram.js';
-import {gameFacts,rememberRelease} from './game-details.js';
+import {gameFacts,rememberRelease,discoverRelease} from './game-details.js';
 import {approvedVideo} from './video.js';
-import {playerBonusPriority} from './editorial.js';
+import {playerBonusPriority,assessArticle} from './editorial.js';
 import {publishWeekly} from './weekly.js';
 const intVal=(value,fallback,min,max)=>{const n=Number(value);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;};
 const adminAllowed=(request,env)=>Boolean(env.ADMIN_KEY&&request.headers.get('Authorization')==='Bearer '+env.ADMIN_KEY);
@@ -84,6 +84,8 @@ export async function runCycle(env,deps={}){
     const facts=await gameFacts(item,draft.steamIds||[],optionalFetch);
     if(facts){draft={...draft,gameFacts:facts};await rememberRelease(env.DB,facts,now);}
     if(!playerBonusPriority(item,editorial)&&env.APPROVED_VIDEO_URLS){selection.videoProof=await approvedVideo({...item,videoCandidates:[...new Set([...(item.videoCandidates||[]),...(draft.videoCandidates||[])])]},env,optionalFetch);}
+    // Use spare capacity only; never spend an extra request when the selected game already yielded facts.
+    if(!facts&&externalRequests<32)await discoverRelease(articles.filter(x=>{const e=assessArticle(x);return e.eligible&&!e.rumor;}),env.DB,now,optionalFetch,[...(item.steamIds||[]),...(draft.steamIds||[])]);
     if((!deps.now||deps.clock)&&Math.floor(clock()/3600000)!==Math.floor(now/3600000)){await releaseClaim(env.DB,item.url);return {status:'hour_expired',day};}
     try{
       const messageId=await (deps.publishPost||publishPost)(draft,item,env,deps.fetchFn||fetch,selection);

@@ -18,7 +18,7 @@ export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArt
    ranked.splice(0,leading.length,...leading);
  }
  let requests=0,lookups=0,probes=0;const fallbacks=[],seenUrls=new Set();
- let currentTier=2;
+ let currentTier=3;
  const boundedFetch=(...args)=>{
    if(requests>=maxRequests)throw Error('Photo search budget reached');
    requests++;return fetchFn(...args);

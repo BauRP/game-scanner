@@ -60,6 +60,27 @@ export async function gameFacts(article,extraIds=[],fetchFn=fetch){
   return {...d,rating,total,hit:hitSignal(article)||(total>=1000&&rating>=80)};
  }catch{return null;}
 }
+// Harvest upcoming hit releases from already fetched feeds, even if not selected for publication.
+// One optional store request; no new RSS, search API or AI call.
+export async function discoverRelease(articles,db,now,fetchFn=fetch,excludedIds=[]){
+ const exclude=new Set(excludedIds.map(String));
+ for(const article of articles){
+  if(!hitSignal(article)||!/\b(?:release date|launch date|launches on|coming to|coming soon|releases on|delayed|postponed)\b/i.test(String(article.title||'')+' '+String(article.description||'')))continue;
+  const ids=[...new Set([...steamIds(article.url),...(article.steamIds||[])])];
+  if(ids.length!==1||exclude.has(ids[0]))continue;
+  const id=ids[0];
+  try{
+   const f=await steamDetails(id,fetchFn);
+   if(!f)return null;
+   const name=cleanName(f.name),title=' '+cleanName(article.title)+' ';
+   if(name.length<3||!title.includes(' '+name+' '))return null;
+   const suffix=title.split(' '+name+' ')[1]||'';
+   if(/^(?:\d+|ii|iii|iv|vi|vii|viii|ix|x|remake|remaster(?:ed)?|dlc|expansion)\b/i.test(suffix))return null;
+   await rememberRelease(db,{...f,hit:true},now);return f;
+  }catch{return null;}
+ }
+ return null;
+}
 export function formatGameDate(date){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date)))return null;
  const d=new Date(date+'T00:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==date)return null;
