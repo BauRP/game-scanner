@@ -4,12 +4,12 @@ import {rankNews} from './news.js';
 import {qualityBonus} from './source-quality.js';
 
 // A bounded search across several stories before falling back to the branded cover.
-export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArticleImage,wasAttempted=async()=>false,useImages=true,quality={},checks=[],recentCategories=[],maxStories=5,maxLookups=12,maxRequests=10}={}){
+export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArticleImage,wasAttempted=async()=>false,useImages=true,quality={},checks=[],recentCategories=[],maxStories=5,maxLookups=12,maxRequests=10,audience={}}={}){
  const assessments=new Map();
  const assess=a=>{if(!assessments.has(a))assessments.set(a,assessArticle(a));return assessments.get(a);};
  const priorities=new Map();
  const priority=a=>{if(!priorities.has(a))priorities.set(a,newsPriority(a,assess(a)));return priorities.get(a);};
- const ranked=rankNews(articles,qualityBonus,quality,assess);
+ const ranked=rankNews(articles,qualityBonus,quality,assess,audience);
  // Soft diversity preference only within the same bonus tier.
  const recent=recentCategories.slice(0,3);
  if(recent.length>=2&&recent[0]===recent[1]){

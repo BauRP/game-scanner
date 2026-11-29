@@ -33,13 +33,32 @@ export function russianSupport(value){
  const ru=entries.find(x=>/^Russian$/i.test(x.name));
  return ru?(ru.audio&&/full audio support/i.test(value)?'есть, включая озвучку':'есть, озвучка не подтверждена'):'не указан в Steam';
 }
+export function minimumRequirements(value){
+ if(typeof value!=='string'||value.length>12000)return null;
+ const text=value.replace(/<\/(?:li|p|div)>|<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"');
+ const fields={};const labels={processor:'cpu',graphics:'gpu',memory:'ram',storage:'disk'};
+ for(const line of text.split('\n')){
+  const m=line.match(/(?:^|\s)(Processor|Graphics|Memory|Storage)\s*:\s*(.+)/i);if(!m)continue;
+  let s=m[2].replace(/\s+/g,' ').trim().replace(/\bGB\b/gi,'ГБ').replace(/\bTB\b/gi,'ТБ').replace(/\bavailable space\b/gi,'свободного места').replace(/\bRAM\b/gi,'').replace(/\s+/g,' ').trim();
+  if(!s||s.length>110||/https?:|www\.|<|>|#|источник\s*:/i.test(s))continue;
+  const key=labels[m[1].toLowerCase()];
+  // Exclude accidentally concatenated labels and placeholders; no guessed hardware.
+  if(/\b(?:Processor|Graphics|Memory|Storage|Recommended|Minimum)\s*:/i.test(s)||/^(?:n\/?a|tbd|unknown|to be announced|coming soon|none)$/i.test(s))continue;
+  if(!fields[key])fields[key]=s;
+ }
+ return ['cpu','gpu','ram','disk'].every(k=>fields[k])?fields:null;
+}
+export function requirementsFooter(req){
+ if(!req||!['cpu','gpu','ram','disk'].every(k=>typeof req[k]==='string'&&req[k].length<=110&&!/[\r\n<>{}]|https?:|www\.|#/i.test(req[k])))return '';
+ return '\n\nМинимальные системные требования (ПК):\nПроцессор: '+req.cpu+'\nВидеокарта: '+req.gpu+'\nОперативная память: '+req.ram+'\nМесто на диске: '+req.disk;
+}
 export async function steamDetails(id,fetchFn=fetch){
  if(!/^\d{1,10}$/.test(String(id))||Number(id)<1||Number(id)>4294967295)return null;
  const payload=await jsonSmall(STEAM+'/api/appdetails?appids='+id+'&cc=kz&l=english',fetchFn);
  const app=payload?.[id];const d=app?.data;
  if(!app?.success||d?.type!=='game'||String(d.steam_appid)!==String(id)||!safeName(d.name))return null;
  const russian=russianSupport(d.supported_languages);
- return {id:String(id),name:d.name,releaseDate:exactDate(d.release_date?.date),upcoming:d.release_date?.coming_soon===true,russian};
+ return {id:String(id),name:d.name,releaseDate:exactDate(d.release_date?.date),upcoming:d.release_date?.coming_soon===true,russian,requirements:minimumRequirements(d.pc_requirements?.minimum)};
 }
 const HIT=/\b(?:AAA|major release|blockbuster|highly anticipated|best[- ]selling|award[- ]winning|grand theft auto|GTA|doom|resident evil|elden ring|witcher|cyberpunk|assassin.s creed|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|civilization|half[- ]life|hollow knight|baldur.s gate|mass effect|metal gear|silent hill|death stranding|borderlands|fable)\b/i;
 export function hitSignal(article){return HIT.test(String(article?.title||'')+' '+String(article?.description||''));}
@@ -61,7 +80,9 @@ export async function gameFacts(article,extraIds=[],fetchFn=fetch){
     const q=r?.query_summary;if(r?.success===1&&Number.isSafeInteger(q?.total_reviews)&&q.total_reviews>0&&Number.isSafeInteger(q.total_positive)&&q.total_positive>=0&&q.total_positive<=q.total_reviews){rating=Math.floor(100*q.total_positive/q.total_reviews);total=q.total_reviews;}
    }catch{/* An unavailable score never blocks news. */}
   }
-  return {...d,rating,total,hit:hitSignal(article)||(total>=1000&&rating>=80)};
+  const hit=hitSignal(article)||(total>=1000&&rating>=80);
+  const relevant=/\b(?:system requirements|pc requirements|minimum specs|pc specs|release date|launch date|launches|released|now available)\b/i.test(article.title||'');
+  return {...d,rating,total,hit,requirements:hit&&relevant?d.requirements:null};
  }catch{return null;}
 }
 // Harvest upcoming hit releases from already fetched feeds, even if not selected for publication.
@@ -99,7 +120,7 @@ export function gameFooter(f){
  if(f.hit&&date)lines.push('📅 Дата выхода (Steam): '+date);
  if(Number.isInteger(f.rating)&&f.rating>=0&&f.rating<=100&&Number.isSafeInteger(f.total)&&f.total>0)lines.push('⭐ Рейтинг Steam: '+f.rating+'% ('+f.total+' отзывов)');
  if(['есть, включая озвучку','есть, озвучка не подтверждена','не указан в Steam'].includes(f.russian))lines.push('🇷🇺 Русский язык: '+f.russian);
- return lines.length?'\n\n'+lines.join('\n'):'';
+ return requirementsFooter(f.requirements)+(lines.length?'\n\n'+lines.join('\n'):'');
 }
 const CREATE="CREATE TABLE IF NOT EXISTS game_release_calendar (app_id TEXT PRIMARY KEY, name TEXT NOT NULL, release_date TEXT NOT NULL, checked_at TEXT NOT NULL)";
 async function recentlyCheckedRelease(db,id,now){
