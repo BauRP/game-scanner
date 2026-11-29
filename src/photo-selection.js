@@ -1,5 +1,5 @@
 import {findArticleImage} from './images.js';
-import {assessArticle,playerBonusPriority} from './editorial.js';
+import {assessArticle,playerBonusPriority,newsPriority} from './editorial.js';
 import {rankNews} from './news.js';
 import {qualityBonus} from './source-quality.js';
 
@@ -8,7 +8,7 @@ export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArt
  const assessments=new Map();
  const assess=a=>{if(!assessments.has(a))assessments.set(a,assessArticle(a));return assessments.get(a);};
  const priorities=new Map();
- const priority=a=>{if(!priorities.has(a))priorities.set(a,playerBonusPriority(a,assess(a)));return priorities.get(a);};
+ const priority=a=>{if(!priorities.has(a))priorities.set(a,newsPriority(a,assess(a)));return priorities.get(a);};
  const ranked=rankNews(articles,qualityBonus,quality,assess);
  // Soft diversity preference only within the same bonus tier.
  const recent=recentCategories.slice(0,3);
@@ -18,7 +18,7 @@ export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArt
    ranked.splice(0,leading.length,...leading);
  }
  let requests=0,lookups=0,probes=0;const fallbacks=[],seenUrls=new Set();
- let currentTier=1;
+ let currentTier=2;
  const boundedFetch=(...args)=>{
    if(requests>=maxRequests)throw Error('Photo search budget reached');
    requests++;return fetchFn(...args);
@@ -33,7 +33,7 @@ export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArt
    if(lookups++>=maxLookups)break;
    if(await wasAttempted(article.url))continue;
    // Player bonuses always use the existing Game Scanner cover, without image requests.
-   if(tier>0||!useImages){yield {article,editorial,image:null};continue;}
+   if(playerBonusPriority(article,editorial)>0||!useImages){yield {article,editorial,image:null};continue;}
    if(probes>=maxStories||requests>=maxRequests)break;
    probes++;
    let limited=false,image=null;

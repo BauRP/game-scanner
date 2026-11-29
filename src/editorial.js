@@ -113,3 +113,18 @@ export function assessArticle(article){
   if(rumor)c=14;
   return {eligible:true,category:CATEGORIES[c],rumor,...(freeLaunch?{accessType:'free_to_play'}:{})};
 }
+
+// Explicit editorial tiers: genuine bonuses first, important confirmed news next.
+// Rare projects need a concrete gameplay/reveal signal; "indie" alone is insufficient.
+export function eventRoundup(article){
+ return /\b(?:state of play|game awards|summer game fest|gamescom|nintendo direct|xbox games showcase|pc gaming show|developer direct|tokyo game show)\b/i.test(article?.title||'')&&/\b(?:everything announced|all (?:the )?announcements|roundup|recap|highlights|all (?:the )?reveals|what was announced)\b/i.test(article?.title||'');
+}
+export function newsPriority(article,editorial=assessArticle(article)){
+ if(!editorial.eligible||editorial.rumor)return 0;
+ if(playerBonusPriority(article,editorial))return 2;
+ const title=String(article?.title||'');
+ if(eventRoundup(article)||/\b(?:major outage|security breach|gamebreaking|studio closure|studio shuts|officially cancelled)\b/i.test(title))return 1;
+ if(/\b(?:grand theft auto|GTA|resident evil|elden ring|witcher|cyberpunk|half[- ]life|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|hollow knight|baldur.s gate|mass effect|silent hill|death stranding)\b/i.test(title)&&/\b(?:release date|launch date|trailer|gameplay reveal|delayed|announced|major update|launches|released)\b/i.test(title))return 1;
+ if(/\b(?:indie|independent|solo developer|fan[- ]made|fan project|unusual|unique mechanic|experimental game)\b/i.test(title)&&/\b(?:gameplay|trailer|demo|revealed|announced|launches|released|playtest)\b/i.test(title))return 1;
+ return 0;
+}

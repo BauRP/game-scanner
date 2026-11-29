@@ -1,6 +1,8 @@
 import {extractInlineImages,trustedImageUrl} from './images.js';
 import { SOURCES, FEEDS, sourceByName } from './sources.js';
-import {assessArticle,playerBonusPriority} from './editorial.js';
+import {assessArticle,playerBonusPriority,newsPriority} from './editorial.js';
+import {steamIds} from './game-details.js';
+import {videoUrls} from './video.js';
 
 const MAX_FEED_BYTES = 750000;
 const MAX_ITEMS_PER_FEED = 20;
@@ -70,6 +72,8 @@ export function parseFeed(xml,source,now=null,maxAgeHours=72) {
     const description=cleanText(rawFields[0]||rawFields[1]||rawFields[2],540);
     const feedContext=cleanText(rawFields[2]||rawFields[3]||rawFields[0]||rawFields[1],3200);
     const article={title,url,description,feedContext,publishedAt,source:source.name};
+    const ids=steamIds([url,...rawFields].join(' ')),videos=videoUrls(block);
+    if(ids.length)article.steamIds=ids;if(videos.length)article.videoCandidates=videos;
     const candidates=mediaUrls(block).map(u=>trustedImageUrl(u,article)).filter(Boolean);
     for(const field of new Set(rawFields.filter(Boolean))){
       if(candidates.length>=12)break;
@@ -93,7 +97,7 @@ export function rankNews(items,qualityBonus=()=>0,quality={},assess=assessArticl
     if(/sale|deal|discount|hardware|gift card|coupon/i.test(all))n-=8;
     return n;
   };
-  return items.map(a=>({a,score:score(a),bonus:playerBonusPriority(a,assess(a))})).sort((a,b)=>b.bonus-a.bonus||b.score-a.score).map(x=>x.a);
+  return items.map(a=>({a,score:score(a),bonus:newsPriority(a,assess(a))})).sort((a,b)=>b.bonus-a.bonus||b.score-a.score).map(x=>x.a);
 }
 // Validate the feed root, not arbitrary HTML fragments embedded in RSS descriptions.
 export function isFeedXml(xml){
@@ -178,7 +182,7 @@ export async function enrichArticle(article,editorial={},fetchFn=fetch){
   if(!needsGameContext(article,editorial))return article;
   const source=SOURCES.find(s=>s.name===article.source);
   const feed=String(article.feedContext||'').slice(0,3200);
-  let page='';
+  let page='',pageIds=[],pageVideos=[];
   if(source){
     let url=normalizedUrl(String(article.url||''),source.hosts);
     try{
@@ -190,12 +194,12 @@ export async function enrichArticle(article,editorial={},fetchFn=fetch){
           const loc=response.headers.get('location');await response.body?.cancel().catch(()=>{});
           url=loc?normalizedUrl(new URL(loc,url).href,source.hosts):'';continue;
         }
-        if(response.ok&&/text\/html|application\/xhtml\+xml/i.test(response.headers.get('content-type')||''))page=extractArticleContext(await articleHtml(response));
+        if(response.ok&&/text\/html|application\/xhtml\+xml/i.test(response.headers.get('content-type')||'')){const html=await articleHtml(response);page=extractArticleContext(html);const main=html.match(/<article\b[^>]*>[\s\S]*?<\/article>/i)?.[0]||'';pageIds=steamIds(main);pageVideos=videoUrls(main);}
         else await response.body?.cancel().catch(()=>{});
         break;
       }
     }catch{/* Preserve verified feed information if the article is temporarily inaccessible. */}
   }
   const context=[article.description,feed,page].filter(Boolean).filter((v,i,a)=>!a.some((other,j)=>j!==i&&other.includes(v)&&(other.length>v.length||j<i))).join('\n').slice(0,6500);
-  return {...article,gameDetailsRequired:true,articleContext:context,contextSource:page?'publisher_article':feed?'rss':'summary'};
+  return {...article,steamIds:[...new Set([...(article.steamIds||[]),...pageIds])],videoCandidates:[...new Set([...(article.videoCandidates||[]),...pageVideos])].slice(0,4),gameDetailsRequired:true,articleContext:context,contextSource:page?'publisher_article':feed?'rss':'summary'};
 }

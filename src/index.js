@@ -8,6 +8,10 @@ import {previewHtml,previewStatus,createAiPreview,refreshPreviewImage} from './p
 import {usageStatus} from './usage.js';
 import {russianDraftProblem} from './translator.js';
 import {publishPost,telegramCall} from './telegram.js';
+import {gameFacts,rememberRelease} from './game-details.js';
+import {approvedVideo} from './video.js';
+import {playerBonusPriority} from './editorial.js';
+import {publishWeekly} from './weekly.js';
 const intVal=(value,fallback,min,max)=>{const n=Number(value);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;};
 const adminAllowed=(request,env)=>Boolean(env.ADMIN_KEY&&request.headers.get('Authorization')==='Bearer '+env.ADMIN_KEY);
 async function authorizedTool(request,env){
@@ -35,6 +39,9 @@ export async function runCycle(env,deps={}){
   await initialize(env.DB);
   if(await publishedCount(env.DB,day)>=max)return {status:'daily_limit',day};
   if(!await reserveHour(env.DB,now))return {status:'hour_already_reserved',day};
+  // Weekly features occupy the same reserved hour and daily post limit, without AI.
+  const weekly=await publishWeekly(env,now,editorialFetch,deps);
+  if(weekly)return weekly;
   const usage=await usageStatus(env.DB);
   if(usage.quotaExhausted||usage.estimatedNeurons>=9000)return {status:'daily_ai_quota',day};
   const previousTitles=await recentTitleKeys(env.DB,now);
@@ -72,12 +79,17 @@ export async function runCycle(env,deps={}){
       if(!quota)await releaseHour(env.DB,now);
       return {status:quota?'daily_ai_quota':'ai_unavailable',externalRequests,day};
     }
+    // Optional enrichment: at most 2 store requests and one HEAD per draft, within the existing 38-request ceiling.
+    const optionalFetch=(...args)=>{if(externalRequests>=35)throw Error('Optional budget exhausted');return editorialFetch(...args);};
+    const facts=await gameFacts(item,draft.steamIds||[],optionalFetch);
+    if(facts){draft={...draft,gameFacts:facts};await rememberRelease(env.DB,facts,now);}
+    if(!playerBonusPriority(item,editorial)&&env.APPROVED_VIDEO_URLS){selection.videoUrl=await approvedVideo({...item,videoCandidates:[...new Set([...(item.videoCandidates||[]),...(draft.videoCandidates||[])])]},env,optionalFetch);}
     if((!deps.now||deps.clock)&&Math.floor(clock()/3600000)!==Math.floor(now/3600000)){await releaseClaim(env.DB,item.url);return {status:'hour_expired',day};}
     try{
       const messageId=await (deps.publishPost||publishPost)(draft,item,env,deps.fetchFn||fetch,selection);
       if(!Number.isInteger(messageId)||messageId<=0)throw Error('Missing Telegram message ID');
       await markSent(env.DB,item.url,messageId);
-      return {status:'sent',source:item.source,engine:draft.engine,category:editorial.category,imageMode:selection.check?.accepted===true?'publisher':'game-scanner-cover',messageId,externalRequests,day};
+      return {status:'sent',source:item.source,engine:draft.engine,category:editorial.category,imageMode:selection.videoAccepted===true?'video':selection.check?.accepted===true?'publisher':'game-scanner-cover',messageId,externalRequests,day};
     }catch(e){
       // Never auto retry ambiguous Telegram delivery, which can cause duplicates.
       await markFailed(env.DB,item.url);
@@ -213,7 +225,7 @@ export default {
       const ready=requested&&Boolean(env.DB&&env.AI&&env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID)&&(env.COMMISSION_ONCE!=='true'||commissioned(state));
       return Response.json({ok:true,service:'game-scanner',publishing:requested,readyToPublish:ready,commissioningState:state.status,history,
         telegramConfigured:Boolean(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID),storageConfigured:Boolean(env.DB),
-        testStatus,commissioning:env.COMMISSION_ONCE==='true',imagePipelineVersion:'original-photo-v3',aiDiagnosticsVersion:2,primaryModel:env.AI_MODEL||'@cf/openai/gpt-oss-20b',backupModel:env.AI_BACKUP_MODEL||'@cf/google/gemma-4-26b-a4b-it',sourceImages:env.USE_SOURCE_IMAGES==='true',sourceExpansionVersion:2,translationPolicy:'russian-required-v1',captionPolicy:'headline-body-v1',publicationIntervalMinutes:60,maxPostsPerDay:intVal(env.MAX_POSTS_PER_DAY,24,1,24),quotaResetUtc:'00:00'},{headers:{'Cache-Control':'no-store'}});
+        testStatus,commissioning:env.COMMISSION_ONCE==='true',imagePipelineVersion:'original-photo-v3',aiDiagnosticsVersion:2,primaryModel:env.AI_MODEL||'@cf/openai/gpt-oss-20b',backupModel:env.AI_BACKUP_MODEL||'@cf/google/gemma-4-26b-a4b-it',sourceImages:env.USE_SOURCE_IMAGES==='true',sourceExpansionVersion:2,translationPolicy:'russian-required-v1',captionPolicy:'verified-game-details-v2',weeklyFeaturesVersion:1,videoPolicy:'approved-direct-mp4-20mb',publicationIntervalMinutes:60,maxPostsPerDay:intVal(env.MAX_POSTS_PER_DAY,24,1,24),quotaResetUtc:'00:00'},{headers:{'Cache-Control':'no-store'}});
     }
     if(request.method==='POST'&&url.pathname==='/run'){
       if(!env.ADMIN_KEY||request.headers.get('Authorization')!=='Bearer '+env.ADMIN_KEY)return new Response('Unauthorized',{status:401});
