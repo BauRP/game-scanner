@@ -3,6 +3,8 @@ import {findArticleImage} from './images.js';
 import {coverPngBytes} from './cover.js';
 import {sourceByName} from './sources.js';
 import {offTopicProduct,playerBonusPriority} from './editorial.js';
+import {gameFooter} from './game-details.js';
+import {verifiedVideoUrl} from './video.js';
 export function composePost(draft,article){
   const headline=String(draft.headline||'').replace(/[\r\n]/g,' ').trim().slice(0,85);
   const body=String(draft.body||'').replace(/[\r\n]/g,' ').trim().slice(0,420);
@@ -13,7 +15,7 @@ export function composePost(draft,article){
   try{url=new URL(article?.url);}catch{throw new Error('Telegram caption lacks verifiable source');}
   if(!headline||!body||!publisher||url.protocol!=='https:'||url.username||url.password||url.port||!publisher.hosts.includes(url.hostname))throw new Error('Telegram caption lacks verifiable source');
   if(/https?:\/\/|www\.|(?:^|\s)источник\s*:/i.test(headline+' '+body))throw new Error('Unexpected public source footer');
-  return '🎮 '+headline+'\n\n'+body;
+  return '🎮 '+headline+'\n\n'+body+gameFooter(draft.gameFacts);
 }
 export class TelegramApiError extends Error{
   constructor(method,status,description){
@@ -57,6 +59,12 @@ export async function publishPost(draft,article,env,fetchFn=fetch,selection=unde
   const caption=composePost(draft,article);
   // Enforce branding even if a caller supplies an original image or no selection.
   if(playerBonusPriority(article)>0)return sendCoverPhoto(caption,env,fetchFn);
+  // Only verified, explicitly approved direct MP4 URLs; Telegram fetches the bytes.
+  const video=verifiedVideoUrl(selection?.videoProof,env,article);
+  if(video){
+    try{const r=await telegramCall(env.TELEGRAM_BOT_TOKEN,'sendVideo',{chat_id:env.TELEGRAM_CHAT_ID,video,caption,supports_streaming:true},fetchFn);selection.videoAccepted=true;return r.message_id;}
+    catch(e){if(!(e instanceof TelegramApiError&&e.status===400&&/video|file|media|url|wrong type|failed to get http/i.test(e.description||'')))throw e;}
+  }
   // Publisher photos may be copyrighted: permission must be considered by channel owner.
   if(env.USE_SOURCE_IMAGES==='true'){
     const image=selection===undefined?await findArticleImage(article,fetchFn):selection.image;
