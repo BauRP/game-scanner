@@ -7,7 +7,7 @@ import {composePost} from '../src/telegram.js';
 const a={title:'Doom release date announced',description:'The developer confirmed the date.',source:'Gematsu',url:'https://www.gematsu.com/story'};
 test('navigation and status are last, no source links',()=>{
  const text=composePost({headline:'Новая игра Doom',body:'Объявлена дата выхода игры.'},a);
- assert.match(text,/#Релизы\n✅ Официально подтверждено$/u);assert.ok(!text.includes(a.url));
+ assert.match(text,/#Релизы$/u);assert.doesNotMatch(text,/Официально подтверждено|Пока не подтверждено|Информация опровергнута/);assert.ok(!text.includes(a.url));
  assert.equal(reliability({...a,title:'Doom reportedly delayed'}),'⚠️ Пока не подтверждено');
  assert.equal(reliability({...a,title:'Doom rumor debunked'}),'❌ Информация опровергнута');
  assert.equal(reliability({...a,description:'A news report.'}),'⚠️ Пока не подтверждено');
@@ -60,10 +60,10 @@ test('denied confirmation is not marked official and a non-denial is not a refut
  assert.equal(reliability({...a,title:'Doom rumor not debunked'}),'⚠️ Пока не подтверждено');
  assert.equal(reliability({...a,title:'Doom launch not officially confirmed',source:'PlayStation Blog'}),'⚠️ Пока не подтверждено');
 });
-test('long minimum requirements never remove rating or final reliability',()=>{
+test('long minimum requirements never remove rating or navigation',()=>{
  const req={cpu:'Intel '.repeat(17).trim(),gpu:'NVIDIA '.repeat(15).trim(),ram:'16 ГБ '+ 'RAM '.repeat(24).trim(),disk:'80 ГБ '+ 'SSD '.repeat(24).trim()};
  const text=composePost({headline:'Новая игра Doom',body:'Разработчики представили игру. '.repeat(14),gameFacts:{hit:true,releaseDate:'2026-12-15',rating:90,total:1000,russian:'есть, включая озвучку',requirements:req}},a);
- assert.ok(text.length<=1024);assert.match(text,/Рейтинг Steam: 90%/);assert.match(text,/✅ Официально подтверждено$/);
+ assert.ok(text.length<=1024);assert.match(text,/Рейтинг Steam: 90%/);assert.match(text,/#Релизы$/);
 });
 test('idle subscription rows rotate and opted-out or duplicate deliveries are skipped',async()=>{
  const queries=[],sent=[],stamp=Date.parse('2026-11-30T10:12:00Z');
@@ -95,4 +95,12 @@ test('reaction and poll updates are restricted to existing channel records and n
  assert.match(writes[0].sql,/WHERE message_id=\? AND/);assert.deepEqual(writes[0].args,[3,8,5,7,8,8,5]);
  await processUpdate({update_id:6,poll:{id:'p1',question:'Какие новости вам интереснее всего?',options:TOPICS.map((x,i)=>({text:x.label,voter_count:i}))}},env);
  assert.match(writes[1].sql,/WHERE poll_id=\? AND update_id<\?/);
+});
+
+test('public captions omit all trust labels, including rumor and refutation cases',()=>{
+ for(const title of ['Doom release date announced','Doom reportedly delayed','Doom rumor debunked']){
+  const text=composePost({headline:'Новость Doom',body:'Появились новые сведения об игре.'},{...a,title});
+  assert.doesNotMatch(text,/Официально подтверждено|Пока не подтверждено|Информация опровергнута/);
+  assert.match(text,/#[\p{L}]+$/u);
+ }
 });

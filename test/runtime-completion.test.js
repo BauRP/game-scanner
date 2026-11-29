@@ -14,7 +14,7 @@ test('Telegram caption never exposes the Steam publisher name or original URL',(
  const draft={headline:'Новый игровой трейлер',body:'Разработчики показали свежие кадры игрового процесса.'};
  const url='https://store.steampowered.com/news/example';
  const caption=composePost(draft,{...item,source:'Steam',url});
- assert.equal(caption,'🎮 Новый игровой трейлер\n\nРазработчики показали свежие кадры игрового процесса.\n\n#Релизы\n⚠️ Пока не подтверждено');
+ assert.equal(caption,'🎮 Новый игровой трейлер\n\nРазработчики показали свежие кадры игрового процесса.\n\n#Релизы');
  assert.ok(!caption.includes('Steam'));
  assert.ok(!caption.includes(url));
  assert.ok(!caption.includes('Источник:'));

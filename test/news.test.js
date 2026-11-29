@@ -32,7 +32,7 @@ test('validates JSON from AI',()=>{
 test('Telegram post hides publisher attribution while still validating original source',()=>{
   const article=parseFeed(xml,source)[0];
   const txt=composePost({headline:'Новая игра',body:cleanText('<script>bad()</script>Стала известна дата релиза.')},article);
-  assert.match(txt,/^🎮 Новая игра\n\nСтала известна дата релиза\.\n\n#[\p{L}]+\n⚠️ Пока не подтверждено$/u);
+  assert.match(txt,/^🎮 Новая игра\n\nСтала известна дата релиза\.\n\n#[\p{L}]+$/u);
   assert.ok(!txt.includes(article.url));
   assert.ok(!txt.includes('Источник:'));
   assert.ok(!txt.includes('Gematsu'));

@@ -5,7 +5,7 @@ import {sourceByName} from './sources.js';
 import {offTopicProduct,playerBonusPriority} from './editorial.js';
 import {gameFooter} from './game-details.js';
 import {verifiedVideoUrl} from './video.js';
-import {newsTag,reliability} from './channel-features.js';
+import {newsTag} from './channel-features.js';
 export function composePost(draft,article){
   const headline=String(draft.headline||'').replace(/[\r\n]/g,' ').trim().slice(0,85);
   const body=String(draft.body||'').replace(/[\r\n]/g,' ').trim().slice(0,420);
@@ -16,9 +16,9 @@ export function composePost(draft,article){
   try{url=new URL(article?.url);}catch{throw new Error('Telegram caption lacks verifiable source');}
   if(!headline||!body||!publisher||url.protocol!=='https:'||url.username||url.password||url.port||!publisher.hosts.includes(url.hostname))throw new Error('Telegram caption lacks verifiable source');
   if(/https?:\/\/|www\.|(?:^|\s)источник\s*:/i.test(headline+' '+body))throw new Error('Unexpected public source footer');
-  const footer=gameFooter(draft.gameFacts),tail='\n\n'+newsTag(article)+'\n'+reliability(article);
+  const footer=gameFooter(draft.gameFacts),tail='\n\n'+newsTag(article);
   const main='🎮 '+headline+'\n\n'+body;
-  // Never truncate the news or final status if optional metadata is too long.
+  // Never truncate the news or navigation tag if optional metadata is too long.
   const withoutRequirements=gameFooter(draft.gameFacts?{...draft.gameFacts,requirements:null}:null);
   const safeFooter=main.length+footer.length+tail.length<=1024?footer:main.length+withoutRequirements.length+tail.length<=1024?withoutRequirements:'';
   return main+safeFooter+tail;
