@@ -1,5 +1,6 @@
 import {extractInlineImages,trustedImageUrl} from './images.js';
 import { SOURCES, FEEDS, sourceByName } from './sources.js';
+import {assessArticle,playerBonusPriority} from './editorial.js';
 
 const MAX_FEED_BYTES = 750000;
 const MAX_ITEMS_PER_FEED = 20;
@@ -83,7 +84,7 @@ export function eligible(item,now,maxAgeHours=72) {
   const age=now-item.publishedAt;
   return age>=-900000&&age<=maxAgeHours*3600000&&!/^(review|opinion|best deals|sponsored):/i.test(item.title);
 }
-export function rankNews(items,qualityBonus=()=>0,quality={}) {
+export function rankNews(items,qualityBonus=()=>0,quality={},assess=assessArticle) {
   const score=(a)=>{
     const all=(a.title+' '+a.description).toLowerCase();
     let n=a.publishedAt/3600000+qualityBonus(quality[a.source])+(sourceByName(a.source)?.priority||0)+(a.imageCandidates?.length||a.image?6:0);
@@ -92,7 +93,7 @@ export function rankNews(items,qualityBonus=()=>0,quality={}) {
     if(/sale|deal|discount|hardware|gift card|coupon/i.test(all))n-=8;
     return n;
   };
-  return items.map(a=>({a,score:score(a)})).sort((a,b)=>b.score-a.score).map(x=>x.a);
+  return items.map(a=>({a,score:score(a),bonus:playerBonusPriority(a,assess(a))})).sort((a,b)=>b.bonus-a.bonus||b.score-a.score).map(x=>x.a);
 }
 // Validate the feed root, not arbitrary HTML fragments embedded in RSS descriptions.
 export function isFeedXml(xml){
