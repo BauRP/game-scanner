@@ -32,7 +32,8 @@ export async function* photoCandidates(articles,{fetchFn=fetch,findImage=findArt
    seenUrls.add(article.url);
    if(lookups++>=maxLookups)break;
    if(await wasAttempted(article.url))continue;
-   if(!useImages){yield {article,editorial,image:null};continue;}
+   // Player bonuses always use the existing Game Scanner cover, without image requests.
+   if(tier>0||!useImages){yield {article,editorial,image:null};continue;}
    if(probes>=maxStories||requests>=maxRequests)break;
    probes++;
    let limited=false,image=null;

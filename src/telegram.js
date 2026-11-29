@@ -2,7 +2,7 @@ import {requireRussianDraft} from './translator.js';
 import {findArticleImage} from './images.js';
 import {coverPngBytes} from './cover.js';
 import {sourceByName} from './sources.js';
-import {offTopicProduct} from './editorial.js';
+import {offTopicProduct,playerBonusPriority} from './editorial.js';
 export function composePost(draft,article){
   const headline=String(draft.headline||'').replace(/[\r\n]/g,' ').trim().slice(0,85);
   const body=String(draft.body||'').replace(/[\r\n]/g,' ').trim().slice(0,420);
@@ -43,6 +43,7 @@ export async function sendCoverPhoto(caption,env,fetchFn=fetch){
 }
 export async function sendPublisherPhoto(draft,article,image,env,fetchFn=fetch){
   requireRussianDraft(draft);
+  if(playerBonusPriority(article)>0)throw new Error('Player bonus requires Game Scanner cover');
   if(!image?.bytes?.length||!['image/png','image/jpeg','image/webp'].includes(image.mime))throw new Error('Validated original image required');
   const data=new FormData();
   data.append('chat_id',env.TELEGRAM_CHAT_ID);
@@ -54,6 +55,8 @@ export async function sendPublisherPhoto(draft,article,image,env,fetchFn=fetch){
 export async function publishPost(draft,article,env,fetchFn=fetch,selection=undefined){
   requireRussianDraft(draft);
   const caption=composePost(draft,article);
+  // Enforce branding even if a caller supplies an original image or no selection.
+  if(playerBonusPriority(article)>0)return sendCoverPhoto(caption,env,fetchFn);
   // Publisher photos may be copyrighted: permission must be considered by channel owner.
   if(env.USE_SOURCE_IMAGES==='true'){
     const image=selection===undefined?await findArticleImage(article,fetchFn):selection.image;
