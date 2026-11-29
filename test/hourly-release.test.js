@@ -123,3 +123,21 @@ test('ambiguous delivery never releases hour even with feed outage',async()=>{
  const result=await runCycle(env,{...deps,fetchNews:async()=>({articles:[item],errors:['outage']}),publishPost:async()=>{throw Error('timeout');}});
  assert.equal(result.status,'post_failed');assert.equal((await runCycle(env,deps)).status,'hour_already_reserved');
 });
+
+test('weekly poll consumes one existing hour and daily slot, without AI or feed requests',async()=>{
+ const {env,deps,calls}=setup();let polls=0;
+ const sunday=Date.parse('2026-11-29T15:00:00Z');
+ const next={...deps,now:sunday,fetchNews:async()=>assert.fail('poll does not need RSS'),telegramCall:async(_token,method,data)=>{polls++;assert.equal(method,'sendPoll');assert.equal(data.is_anonymous,true);return {message_id:88};}};
+ const result=await Promise.all([runCycle(env,next),runCycle(env,next)]);
+ assert.deepEqual(result.map(x=>x.status).sort(),['hour_already_reserved','sent']);
+ assert.equal(polls,1);assert.equal(calls.ai,0);assert.equal(calls.send,0);assert.equal(await publishedCount(env.DB,dayKey(sunday,0)),1);
+});
+test('weekly poll respects daily cap',async()=>{
+ const {env,deps}=setup(),sunday=Date.parse('2026-11-29T15:00:00Z');
+ for(let j=0;j<24;j++)env.DB.posts.set('prior-'+j,{status:'sent',created_at:new Date(sunday-j*60000).toISOString()});
+ assert.equal((await runCycle(env,{...deps,now:sunday,telegramCall:async()=>assert.fail('daily cap')})).status,'daily_limit');
+});
+test('empty release calendar uses the normal hourly news slot',async()=>{
+ const {env,deps,calls}=setup(),monday=Date.parse('2026-11-30T05:00:00Z');
+ assert.equal((await runCycle(env,{...deps,now:monday,calendarEntries:async()=>[]})).status,'sent');assert.equal(calls.send,1);
+});

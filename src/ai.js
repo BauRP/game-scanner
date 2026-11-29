@@ -114,7 +114,7 @@ export function parseDraft(result,article,editorial){
   const headline=clean(obj.headline,85),body=clean(obj.body,420);
   if(article?.gameDetailsRequired&&clean(obj.body,10000).length>420)throw new EditorialSkip('game_details_would_be_truncated');
   if(!headline||!body)throw new EditorialSkip('model_output_incomplete');
-  if(article?.gameDetailsRequired&&(body.match(/[^.!?]+[.!?]+(?=\s|$)/g)||[]).filter(x=>x.trim().length>=20).length<3)throw new EditorialSkip('insufficient_game_details');
+  if(article?.gameDetailsRequired&&!eventRoundup(article)&&(body.match(/[^.!?]+[.!?]+(?=\s|$)/g)||[]).filter(x=>x.trim().length>=20).length<3)throw new EditorialSkip('insufficient_game_details');
   if(article){
     const letters=body.match(/\p{L}/gu)||[],ru=body.match(/[А-Яа-яЁё]/g)||[];
     if(letters.length>=25&&ru.length/letters.length<0.45)throw new EditorialSkip('not_russian');
@@ -132,7 +132,7 @@ export async function writeWithModel(article,env,model,editorial={},translationR
   if(!env.AI)throw new ModelFailure({stage:'request',reason:'missing_ai_binding'});
   if(env.DB&&quotaBlocked(await usageStatus(env.DB)))throw new ModelFailure({stage:'request',reason:'daily_quota'});
   const messages=[
-    {role:'system',content:SYSTEM+(translationRetry?' Предыдущий редактор не прошёл проверку русского текста. Напиши новый достоверный перевод на русском, не повторяя английский исходник.':'')+(article.gameDetailsRequired?' Для релиза или анонса: три законченных предложения, первое о событии, следующие два о жанре, механике или особенностях игры. Не повторяй одну мысль. Если фактов мало, откажись от публикации. Используй также предоставленный articleContext.':'')+(eventRoundup(article)?' Это итоговая сводка игровой презентации. Кратко перечисли до трёх самых важных подтверждённых анонсов из материала. Не добавляй игры или события, которых нет в исходнике.':'')},
+    {role:'system',content:SYSTEM+(translationRetry?' Предыдущий редактор не прошёл проверку русского текста. Напиши новый достоверный перевод на русском, не повторяя английский исходник.':'')+(article.gameDetailsRequired&&!eventRoundup(article)?' Для релиза или анонса: три законченных предложения, первое о событии, следующие два о жанре, механике или особенностях игры. Не повторяй одну мысль. Если фактов мало, откажись от публикации. Используй также предоставленный articleContext.':'')+(eventRoundup(article)?' Это итоговая сводка игровой презентации. Кратко перечисли до трёх самых важных подтверждённых анонсов из материала. Не добавляй игры или события, которых нет в исходнике.':'')},
     {role:'user',content:JSON.stringify({source:article.source,category:editorial.category||'Главные игровые новости',
       rumor:Boolean(editorial.rumor),accessType:editorial.accessType||null,title:article.title,excerpt:article.description||'',articleContext:article.articleContext||article.feedContext||'',gameDetailsRequired:Boolean(article.gameDetailsRequired)})}
   ];

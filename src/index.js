@@ -40,7 +40,7 @@ export async function runCycle(env,deps={}){
   if(await publishedCount(env.DB,day)>=max)return {status:'daily_limit',day};
   if(!await reserveHour(env.DB,now))return {status:'hour_already_reserved',day};
   // Weekly features occupy the same reserved hour and daily post limit, without AI.
-  const weekly=await publishWeekly(env,now,editorialFetch,deps);
+  const weekly=await publishWeekly(env,now,editorialFetch,{...deps,clock:(!deps.now||deps.clock)?clock:()=>now});
   if(weekly)return weekly;
   const usage=await usageStatus(env.DB);
   if(usage.quotaExhausted||usage.estimatedNeurons>=9000)return {status:'daily_ai_quota',day};
@@ -83,7 +83,7 @@ export async function runCycle(env,deps={}){
     const optionalFetch=(...args)=>{if(externalRequests>=35)throw Error('Optional budget exhausted');return editorialFetch(...args);};
     const facts=await gameFacts(item,draft.steamIds||[],optionalFetch);
     if(facts){draft={...draft,gameFacts:facts};await rememberRelease(env.DB,facts,now);}
-    if(!playerBonusPriority(item,editorial)&&env.APPROVED_VIDEO_URLS){selection.videoUrl=await approvedVideo({...item,videoCandidates:[...new Set([...(item.videoCandidates||[]),...(draft.videoCandidates||[])])]},env,optionalFetch);}
+    if(!playerBonusPriority(item,editorial)&&env.APPROVED_VIDEO_URLS){selection.videoProof=await approvedVideo({...item,videoCandidates:[...new Set([...(item.videoCandidates||[]),...(draft.videoCandidates||[])])]},env,optionalFetch);}
     if((!deps.now||deps.clock)&&Math.floor(clock()/3600000)!==Math.floor(now/3600000)){await releaseClaim(env.DB,item.url);return {status:'hour_expired',day};}
     try{
       const messageId=await (deps.publishPost||publishPost)(draft,item,env,deps.fetchFn||fetch,selection);

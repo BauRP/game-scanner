@@ -1,6 +1,6 @@
 import {extractInlineImages,trustedImageUrl} from './images.js';
 import { SOURCES, FEEDS, sourceByName } from './sources.js';
-import {assessArticle,playerBonusPriority,newsPriority} from './editorial.js';
+import {assessArticle,playerBonusPriority,newsPriority,eventRoundup} from './editorial.js';
 import {steamIds} from './game-details.js';
 import {videoUrls} from './video.js';
 
@@ -148,7 +148,7 @@ export async function fetchNews(fetchFn=fetch,now=Date.now(),maxAgeHours=72) {
 }
 
 export function needsGameContext(article,editorial={}){
-  return /^(Новые игры и релизы|Анонсы и трейлеры)$/.test(editorial.category||'')||
+  return eventRoundup(article)||/^(Новые игры и релизы|Анонсы и трейлеры)$/.test(editorial.category||'')||
     /\b(now available|out now|launch(?:es|ed)?|release(?:d| date)?|announc(?:es|ed|ement)|unveil(?:s|ed)?|reveal(?:s|ed)?|debut|gameplay trailer|new trailer)\b/i.test(article.title||'');
 }
 export function extractArticleContext(html){
@@ -201,5 +201,5 @@ export async function enrichArticle(article,editorial={},fetchFn=fetch){
     }catch{/* Preserve verified feed information if the article is temporarily inaccessible. */}
   }
   const context=[article.description,feed,page].filter(Boolean).filter((v,i,a)=>!a.some((other,j)=>j!==i&&other.includes(v)&&(other.length>v.length||j<i))).join('\n').slice(0,6500);
-  return {...article,steamIds:[...new Set([...(article.steamIds||[]),...pageIds])],videoCandidates:[...new Set([...(article.videoCandidates||[]),...pageVideos])].slice(0,4),gameDetailsRequired:true,articleContext:context,contextSource:page?'publisher_article':feed?'rss':'summary'};
+  return {...article,steamIds:[...new Set([...(article.steamIds||[]),...pageIds])],videoCandidates:[...new Set([...(article.videoCandidates||[]),...pageVideos])].slice(0,4),gameDetailsRequired:!eventRoundup(article),articleContext:context,contextSource:page?'publisher_article':feed?'rss':'summary'};
 }

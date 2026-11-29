@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {steamIds,exactDate,gameFacts,gameFooter,calendarCaption} from '../src/game-details.js';
-import {approvedVideo,videoUrls} from '../src/video.js';
+import {steamIds,exactDate,gameFacts,gameFooter,calendarCaption,calendarEntries} from '../src/game-details.js';
+import {approvedVideo,videoUrls,verifiedVideoUrl} from '../src/video.js';
 import {weeklySlot,publishWeekly,POLL_OPTIONS} from '../src/weekly.js';
 import {rankNews,parseFeed} from '../src/news.js';
 import {photoCandidates} from '../src/photo-selection.js';
@@ -15,7 +15,7 @@ const video='https://www.gematsu.com/approved.mp4';
 const response=(status=200,len='20000000')=>new Response(null,{status,headers:{'content-type':'video/mp4','content-length':len}});
 test('strict Steam identifiers and release dates',()=>{
  assert.deepEqual(steamIds('https://store.steampowered.com/app/123/Doom/ https://evil.test/app/456 https://store.steampowered.com.evil.test/app/789'),['123']);
- assert.equal(exactDate('Nov 29, 2026'),'2026-11-29');assert.equal(exactDate('29 Nov, 2026'),'2026-11-29');assert.equal(exactDate('Q4 2026'),null);assert.equal(exactDate('Feb 30, 2026'),null);
+ assert.equal(exactDate('Nov 29, 2026'),'2026-11-29');assert.equal(exactDate('November 29, 2026'),'2026-11-29');assert.equal(exactDate('Novxxx 29, 2026'),null);assert.equal(exactDate('29 Nov, 2026'),'2026-11-29');assert.equal(exactDate('Q4 2026'),null);assert.equal(exactDate('Feb 30, 2026'),null);
 });
 test('verified facts show date, score and Russian in order below description',async()=>{
  let calls=0;const f=await gameFacts(article,[],async url=>{calls++;return Response.json(url.includes('appdetails')?details:{success:1,query_summary:{total_reviews:100,total_positive:94}});});
@@ -34,16 +34,17 @@ test('invalid review totals or unknown dates omitted, no invented values',()=>{
 test('video HEAD only, no unknown size, large, or unapproved files',async()=>{
  let calls=0;const f=async(url,o)=>{calls++;assert.equal(o.method,'HEAD');assert.equal(o.redirect,'error');return response();};
  const a={...article,videoCandidates:[video]};assert.equal(await approvedVideo(a,{},f),null);assert.equal(calls,0);
- assert.equal(await approvedVideo(a,{APPROVED_VIDEO_URLS:video},f),video);
+ const proof=await approvedVideo(a,{APPROVED_VIDEO_URLS:video},f);assert.equal(verifiedVideoUrl(proof,{APPROVED_VIDEO_URLS:video}),video);assert.equal(verifiedVideoUrl({url:video},{APPROVED_VIDEO_URLS:video}),null);
  assert.equal(await approvedVideo(a,{APPROVED_VIDEO_URLS:video},async()=>response(200,'20000001')),null);
  assert.equal(await approvedVideo(a,{APPROVED_VIDEO_URLS:video},async()=>response(200,'')),null);
  assert.deepEqual(videoUrls('<enclosure type="video/mp4" url="'+video+'"/>'),[video]);
 });
 test('video delivered by URL, explicit rejection falls back, ambiguity never retries',async()=>{
  let methods=[];const e={...env,APPROVED_VIDEO_URLS:video};
+ const proof=await approvedVideo({...article,videoCandidates:[video]},e,async()=>response());
  const f=async(url,o)=>{methods.push(url.split('/').pop());if(url.endsWith('sendVideo')){assert.equal(JSON.parse(o.body).video,video);return Response.json({ok:false,description:'wrong video file'}, {status:400});}return Response.json({ok:true,result:{message_id:1}});};
- assert.equal(await publishPost(draft,article,e,f,{videoUrl:video,image:null}),1);assert.deepEqual(methods,['sendVideo','sendPhoto']);
- methods=[];await assert.rejects(publishPost(draft,article,e,async(url)=>{methods.push(url);throw Error('timeout');},{videoUrl:video}),/timeout/);assert.equal(methods.length,1);
+ assert.equal(await publishPost(draft,article,e,f,{videoProof:proof,image:null}),1);assert.deepEqual(methods,['sendVideo','sendPhoto']);
+ methods=[];await assert.rejects(publishPost(draft,article,e,async(url)=>{methods.push(url);throw Error('timeout');},{videoProof:proof}),/timeout/);assert.equal(methods.length,1);
 });
 test('free bonuses bypass video even when approved',async()=>{
  const a={...article,title:'Doom free weekend',description:'Play for free this weekend.'};
@@ -65,4 +66,25 @@ test('important event roundup precedes routine photo story',async()=>{
  const event={...article,title:'Nintendo Direct: everything announced',url:article.url+'-event'},normal={...article,title:'New game trailer revealed',url:article.url+'-normal'};
  const result=[];for await(const item of photoCandidates([normal,event],{findImage:async a=>a===normal?{url:'photo'}:null}))result.push(item.article);
  assert.equal(result[0],event);assert.equal(result[1],normal);
+});
+
+test('sequel and remaster do not receive the base game rating',async()=>{
+ for(const title of ['Doom II announced','Doom 2 announced','Doom remastered announced']){
+  assert.equal(await gameFacts({...article,title},[],async()=>Response.json(details)),null);
+ }
+});
+test('calendar persists a postponed release and removes an already released game',async()=>{
+ const stored=new Map([['123','2026-11-30']]);const deletes=[];
+ const db={prepare(sql){return {run:async()=>({}),bind(...args){return {all:async()=>({results:[...stored.keys()].map(app_id=>({app_id}))}),run:async()=>{if(sql.startsWith('DELETE')){deletes.push(args[0]);stored.delete(args[0]);}if(sql.startsWith('INSERT'))stored.set(args[0],args[2]);return {};}};}};}};
+ const current=Date.parse('2026-11-30T05:00:00Z');
+ const shifted=structuredClone(details);shifted[123].data.release_date={coming_soon:true,date:'Dec 15, 2026'};
+ assert.deepEqual(await calendarEntries(db,current,async()=>Response.json(shifted)),[]);assert.equal(stored.get('123'),'2026-12-15');
+ assert.deepEqual(await calendarEntries(db,current,async()=>Response.json(details)),[]);assert.deepEqual(deletes,['123']);
+});
+test('unverified video cannot bypass size check even if URL approved',async()=>{
+ const methods=[];await publishPost(draft,article,{...env,APPROVED_VIDEO_URLS:video},async(url)=>{methods.push(url.split('/').pop());return Response.json({ok:true,result:{message_id:1}});},{videoProof:{url:video,bytes:1},videoUrl:video,image:null});
+ assert.deepEqual(methods,['sendPhoto']);
+});
+test('weekly slot never sends after the reserved hour expires',async()=>{
+ const r=await publishWeekly(env,now,fetch,{clock:()=>now+3600000,telegramCall:async()=>assert.fail('late delivery')});assert.equal(r.status,'hour_expired');
 });

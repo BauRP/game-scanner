@@ -1,6 +1,6 @@
 // No API keys, extra AI calls, or guessed game identity.
 const STEAM='https://store.steampowered.com';
-const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const cleanName=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const safeName=s=>typeof s==='string'&&s.length>0&&s.length<=100&&!/[\r\n<>{}]|https?:|www\.|источник\s*:/i.test(s);
 export function steamIds(text){
@@ -9,9 +9,10 @@ export function steamIds(text){
  return [...ids];
 }
 export function exactDate(value){
- const s=String(value||'').trim(),m=s.match(/^([A-Za-z]{3}) (\d{1,2}),? (\d{4})$/)||s.match(/^(\d{1,2}) ([A-Za-z]{3}),? (\d{4})$/);
+ const s=String(value||'').trim(),m=s.match(/^([A-Za-z]{3,9}) (\d{1,2}),? (\d{4})$/)||s.match(/^(\d{1,2}) ([A-Za-z]{3,9}),? (\d{4})$/);
  if(!m)return null;
- const month=MONTHS.indexOf(/^\d/.test(m[1])?m[2]:m[1]),day=Number(/^\d/.test(m[1])?m[1]:m[2]),year=Number(m[3]);
+ const token=(/^\d/.test(m[1])?m[2]:m[1]).toLowerCase();
+ const month=MONTHS.findIndex(x=>x.toLowerCase()===token||x.slice(0,3).toLowerCase()===token),day=Number(/^\d/.test(m[1])?m[1]:m[2]),year=Number(m[3]);
  if(month<0||year<2000||year>2100)return null;
  const d=new Date(Date.UTC(year,month,day));return d.getUTCDate()===day&&d.getUTCMonth()===month?d.toISOString().slice(0,10):null;
 }
@@ -47,10 +48,13 @@ export async function gameFacts(article,extraIds=[],fetchFn=fetch){
   const d=await steamDetails(ids[0],fetchFn);if(!d)return null;
   const name=cleanName(d.name);
   if(name.length<3||!title.includes(' '+name+' '))return null;
+  // A base game's score must not be attached to its DLC, remake, or sequel.
+  const suffix=title.split(' '+name+' ')[1]||'';
+  if(/^(?:\d+|ii|iii|iv|vi|vii|viii|ix|x|remake|remaster(?:ed)?|dlc|expansion)\b/i.test(suffix))return null;
   let rating=null,total=null;
   if(!d.upcoming){
    try{const r=await jsonSmall(STEAM+'/appreviews/'+d.id+'?json=1&language=all&purchase_type=steam&review_type=all&filter=all&num_per_page=1',fetchFn);
-    const q=r?.query_summary;if(r?.success===1&&Number.isSafeInteger(q?.total_reviews)&&q.total_reviews>0&&Number.isSafeInteger(q.total_positive)&&q.total_positive>=0&&q.total_positive<=q.total_reviews){rating=Math.round(100*q.total_positive/q.total_reviews);total=q.total_reviews;}
+    const q=r?.query_summary;if(r?.success===1&&Number.isSafeInteger(q?.total_reviews)&&q.total_reviews>0&&Number.isSafeInteger(q.total_positive)&&q.total_positive>=0&&q.total_positive<=q.total_reviews){rating=Math.floor(100*q.total_positive/q.total_reviews);total=q.total_reviews;}
    }catch{/* An unavailable score never blocks news. */}
   }
   return {...d,rating,total,hit:hitSignal(article)||(total>=1000&&rating>=80)};
@@ -72,18 +76,18 @@ export function gameFooter(f){
 }
 const CREATE="CREATE TABLE IF NOT EXISTS game_release_calendar (app_id TEXT PRIMARY KEY, name TEXT NOT NULL, release_date TEXT NOT NULL, checked_at TEXT NOT NULL)";
 export async function rememberRelease(db,f,now){
- if(!db||!f?.hit||!f.upcoming||!formatGameDate(f.releaseDate)||!safeName(f.name)||!/^\d{1,10}$/.test(f.id))return;
- try{await db.prepare(CREATE).run();await db.prepare("INSERT INTO game_release_calendar(app_id,name,release_date,checked_at) VALUES (?,?,?,?) ON CONFLICT(app_id) DO UPDATE SET name=excluded.name,release_date=excluded.release_date,checked_at=excluded.checked_at").bind(f.id,f.name,f.releaseDate,new Date(now).toISOString()).run();}catch{/* Calendar storage is optional. */}
+ if(!db||!f?.hit||!/^\d{1,10}$/.test(f.id))return;
+ try{await db.prepare(CREATE).run();if(!f.upcoming||!formatGameDate(f.releaseDate)||!safeName(f.name)){await db.prepare('DELETE FROM game_release_calendar WHERE app_id=?').bind(f.id).run();return;}await db.prepare("INSERT INTO game_release_calendar(app_id,name,release_date,checked_at) VALUES (?,?,?,?) ON CONFLICT(app_id) DO UPDATE SET name=excluded.name,release_date=excluded.release_date,checked_at=excluded.checked_at").bind(f.id,f.name,f.releaseDate,new Date(now).toISOString()).run();}catch{/* Calendar storage is optional. */}
 }
 export async function calendarEntries(db,now,fetchFn=fetch){
  const start=new Date(now+5*3600000).toISOString().slice(0,10),end=new Date(now+5*3600000+7*86400000).toISOString().slice(0,10);
  try{
   await db.prepare(CREATE).run();
-  // Include previously recorded upcoming dates even when they were moved out of the week.
+  // Revalidate each listed title and save a postponement or remove an invalid date.
   const rows=await db.prepare("SELECT app_id FROM game_release_calendar WHERE release_date>=? AND release_date<? ORDER BY release_date LIMIT 5").bind(start,end).all();
   const result=[];
   for(const row of rows.results||[]){
-   try{const f=await steamDetails(row.app_id,fetchFn);if(!f)continue;if(f.upcoming&&f.releaseDate>=start&&f.releaseDate<end){result.push(f);await rememberRelease(db,{...f,hit:true},now);}}catch{}
+   try{const f=await steamDetails(row.app_id,fetchFn);if(!f)continue;await rememberRelease(db,{...f,hit:true},now);if(f.upcoming&&f.releaseDate>=start&&f.releaseDate<end)result.push(f);}catch{}
   }
   return result.sort((a,b)=>a.releaseDate.localeCompare(b.releaseDate));
  }catch{return [];}

@@ -15,10 +15,12 @@ export async function publishWeekly(env,now,fetchFn=fetch,deps={}){
  const localDay=dayKey(now,5),day=dayKey(now,0);
  let caption='';
  if(kind==='calendar'){caption=calendarCaption(await (deps.calendarEntries||calendarEntries)(env.DB,now,fetchFn));if(!caption)return null;}
+ if(deps.clock&&Math.floor(deps.clock()/3600000)!==Math.floor(now/3600000))return {status:'hour_expired',day};
  const item={url:'game-scanner:weekly:'+kind+':'+localDay,title:kind==='poll'?POLL_QUESTION:'Календарь игровых релизов '+localDay};
  if(!await claim(env.DB,item,day,now))return {status:'weekly_already_attempted',day};
  try{
   let id;
+  if(deps.clock&&Math.floor(deps.clock()/3600000)!==Math.floor(now/3600000)){await markFailed(env.DB,item.url);return {status:'hour_expired',day};}
   if(kind==='poll'){const result=await (deps.telegramCall||telegramCall)(env.TELEGRAM_BOT_TOKEN,'sendPoll',{chat_id:env.TELEGRAM_CHAT_ID,question:POLL_QUESTION,options:POLL_OPTIONS.map(text=>({text})),is_anonymous:true,allows_multiple_answers:false},fetchFn);id=result.message_id;}
   else id=await (deps.sendCoverPhoto||sendCoverPhoto)(caption,env,fetchFn);
   if(!Number.isInteger(id)||id<=0)throw Error('Missing Telegram message ID');
