@@ -41,7 +41,10 @@ export function minimumRequirements(value){
   const m=line.match(/(?:^|\s)(Processor|Graphics|Memory|Storage)\s*:\s*(.+)/i);if(!m)continue;
   let s=m[2].replace(/\s+/g,' ').trim().replace(/\bGB\b/gi,'ГБ').replace(/\bTB\b/gi,'ТБ').replace(/\bavailable space\b/gi,'свободного места').replace(/\bRAM\b/gi,'').replace(/\s+/g,' ').trim();
   if(!s||s.length>110||/https?:|www\.|<|>|#|источник\s*:/i.test(s))continue;
-  fields[labels[m[1].toLowerCase()]]=s;
+  const key=labels[m[1].toLowerCase()];
+  // Exclude accidentally concatenated labels and placeholders; no guessed hardware.
+  if(/\b(?:Processor|Graphics|Memory|Storage|Recommended|Minimum)\s*:/i.test(s)||/^(?:n\/?a|tbd|unknown|to be announced|coming soon|none)$/i.test(s))continue;
+  if(!fields[key])fields[key]=s;
  }
  return ['cpu','gpu','ram','disk'].every(k=>fields[k])?fields:null;
 }

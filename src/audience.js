@@ -6,9 +6,9 @@ const SUBS="CREATE TABLE IF NOT EXISTS audience_subscriptions (chat_id TEXT PRIM
 const DELIVERIES="CREATE TABLE IF NOT EXISTS audience_deliveries (chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, attempted_at TEXT NOT NULL, PRIMARY KEY(chat_id,message_id))";
 export const MAX_PRIVATE_BATCH=8;
 export async function initAudience(db){
- await db.prepare(POSTS).run();await db.prepare(POLLS).run();
+ await db.prepare(POSTS).run();await db.prepare(POLLS).run();await db.prepare('CREATE INDEX IF NOT EXISTS idx_audience_posts_date ON audience_posts(created_at)').run();
 }
-async function initSubscriptions(db){await db.prepare(SUBS).run();await db.prepare(DELIVERIES).run();}
+async function initSubscriptions(db){await db.prepare(SUBS).run();await db.prepare(DELIVERIES).run();await db.prepare('CREATE INDEX IF NOT EXISTS idx_audience_subscriptions_attempt ON audience_subscriptions(last_attempt,chat_id) WHERE mask>0').run();}
 export async function saveAudiencePost(db,record){
  try{await initAudience(db);await db.prepare("INSERT OR IGNORE INTO audience_posts(message_id,topic,mask,headline,priority,localization,created_at) VALUES (?,?,?,?,?,?,?)").bind(record.messageId,record.topic,record.mask,record.headline,record.priority,record.localization,record.created_at).run();}catch{console.warn('Audience post metadata unavailable');}
 }
@@ -102,7 +102,8 @@ export async function receiveWebhook(request,env,fetchFn=fetch){
   const reader=request.body?.getReader();if(!reader)return new Response('Bad request',{status:400});
   let body='',size=0;const decoder=new TextDecoder();
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)return new Response('Too large',{status:413});body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});}
-  await processUpdate(JSON.parse(body),env,fetchFn);return new Response('OK');
+  let update;try{update=JSON.parse(body);}catch{return new Response('Bad request',{status:400});}
+  await processUpdate(update,env,fetchFn);return new Response('OK');
  }catch{return new Response('Retry',{status:503});}
 }
 export async function setupWebhook(env,origin,fetchFn=fetch){
@@ -119,14 +120,19 @@ export async function sendPrivateBatch(env,now,fetchFn=fetch){
   // One recent matching publication per recipient per batch, oldest served first.
   // The claim persists before delivery; uncertain outcomes are never replayed.
   const rows=await db.prepare("SELECT s.chat_id,(SELECT p.message_id FROM audience_posts p WHERE p.created_at>=? AND p.created_at>=s.changed_at AND (p.mask&s.mask)!=0 AND NOT EXISTS(SELECT 1 FROM audience_deliveries d WHERE d.chat_id=s.chat_id AND d.message_id=p.message_id) ORDER BY p.priority DESC,p.message_id DESC LIMIT 1) AS message_id FROM audience_subscriptions s WHERE s.mask>0 AND s.last_attempt<? ORDER BY s.last_attempt,s.chat_id LIMIT 32").bind(cutoff,new Date(now-55*60000).toISOString()).all();
-  for(const row of (rows.results||[]).filter(x=>Number.isSafeInteger(x.message_id)&&x.message_id>0).slice(0,MAX_PRIVATE_BATCH)){
+  const candidates=rows.results||[];
+  // Rotate past users who have nothing matching, so they cannot starve later users.
+  // One SQL statement (max 32 binds) rather than 32 individual writes.
+  const idle=candidates.filter(x=>!Number.isSafeInteger(x.message_id)||x.message_id<=0).map(x=>String(x.chat_id));
+  if(idle.length)await db.prepare('UPDATE audience_subscriptions SET last_attempt=? WHERE chat_id IN ('+idle.map(()=>'?').join(',')+') AND last_attempt<?').bind(stamp,...idle,new Date(now-55*60000).toISOString()).run();
+  for(const row of candidates.filter(x=>Number.isSafeInteger(x.message_id)&&x.message_id>0).slice(0,MAX_PRIVATE_BATCH)){
    const active=await db.prepare("SELECT s.mask FROM audience_subscriptions s JOIN audience_posts p ON p.message_id=? WHERE s.chat_id=? AND s.mask>0 AND (s.mask&p.mask)!=0 AND p.created_at>=s.changed_at").bind(row.message_id,row.chat_id).first();
    if(!active)continue;
    const claim=await db.prepare("INSERT OR IGNORE INTO audience_deliveries(chat_id,message_id,attempted_at) VALUES (?,?,?)").bind(row.chat_id,row.message_id,stamp).run();
    if(Number(claim?.meta?.changes||0)!==1)continue;
    await db.prepare("UPDATE audience_subscriptions SET last_attempt=? WHERE chat_id=?").bind(stamp,row.chat_id).run();
    try{await telegramCall(env.TELEGRAM_BOT_TOKEN,'copyMessage',{chat_id:Number(row.chat_id),from_chat_id:env.TELEGRAM_CHAT_ID,message_id:row.message_id},fetchFn);sent++;}
-   catch(e){if(e?.status===403)await db.prepare("UPDATE audience_subscriptions SET mask=0 WHERE chat_id=?").bind(row.chat_id).run();if(e?.status===429)break;}
+   catch(e){if(e?.status===403)await db.prepare("UPDATE audience_subscriptions SET mask=0 WHERE chat_id=? AND changed_at<=?").bind(row.chat_id,stamp).run();if(e?.status===429)break;}
   }
   // Remove old delivery claims only after the matching news can no longer be eligible.
   await db.prepare("DELETE FROM audience_deliveries WHERE attempted_at<?").bind(new Date(now-3*86400000).toISOString()).run();

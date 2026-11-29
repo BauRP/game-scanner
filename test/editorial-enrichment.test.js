@@ -52,7 +52,7 @@ test('free bonuses bypass video even when approved',async()=>{
  await publishPost(draft,a,{...env,APPROVED_VIDEO_URLS:video},async(url,o)=>{assert.match(url,/sendPhoto$/);assert.equal(o.body.get('photo').name,'game-scanner.png');return Response.json({ok:true,result:{message_id:1}});},{videoUrl:video});
 });
 test('weekly schedule matches Kazakhstan time',()=>{
- assert.equal(weeklySlot(now),'poll');assert.equal(weeklySlot(Date.parse('2026-11-30T05:00:00Z')),'calendar');assert.equal(weeklySlot(now+3600000),null);
+ assert.equal(weeklySlot(now),'poll');assert.equal(weeklySlot(Date.parse('2026-11-30T05:00:00Z')),'calendar');assert.equal(weeklySlot(now+3600000),'digest');assert.equal(weeklySlot(now+7200000),null);
 });
 test('anonymous poll occupies a ledger entry, duplicate cannot send',async()=>{
  const posts=new Map();const db={prepare(sql){return {bind(...a){return {run:async()=>{if(sql.startsWith('INSERT')){if(posts.has(a[0]))return {meta:{changes:0}};posts.set(a[0],'processing');return {meta:{changes:1}};}posts.set(a.at(-1),'sent');return {meta:{changes:1}};}};}};}};

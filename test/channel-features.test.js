@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {TOPICS,localizationNews,localizationAllowed,newsTag,reliability,digestCaption,preferenceBonus} from '../src/channel-features.js';
-import {applyChoice,menu,positiveReactions,receiveWebhook,webhookSecret,setupWebhook,MAX_PRIVATE_BATCH,sameChannel} from '../src/audience.js';
+import {applyChoice,menu,positiveReactions,receiveWebhook,webhookSecret,setupWebhook,MAX_PRIVATE_BATCH,sameChannel,sendPrivateBatch} from '../src/audience.js';
 import {minimumRequirements,requirementsFooter} from '../src/game-details.js';
 import {composePost} from '../src/telegram.js';
 const a={title:'Doom release date announced',description:'The developer confirmed the date.',source:'Gematsu',url:'https://www.gematsu.com/story'};
@@ -54,4 +54,20 @@ test('webhook rejects forged events and setup never exposes bot secret',async()=
 test('daily recap uses at most five unique published headlines, never makes up news',()=>{
  const rows=Array.from({length:8},(_,i)=>({headline:'Новость '+i,priority:i,created_at:'2026-11-30T10:00:00Z'}));
  const text=digestCaption(rows);assert.equal(text.match(/•/g).length,5);assert.match(text,/Новость 7/);assert.match(text,/#ИтогиДня$/);assert.equal(digestCaption(rows.slice(0,2)),'');
+});
+
+test('denied confirmation is not marked official and a non-denial is not a refutation',()=>{
+ assert.equal(reliability({...a,title:'Doom rumor not debunked'}),'⚠️ Пока не подтверждено');
+ assert.equal(reliability({...a,title:'Doom launch not officially confirmed',source:'PlayStation Blog'}),'⚠️ Пока не подтверждено');
+});
+test('long minimum requirements never remove rating or final reliability',()=>{
+ const req={cpu:'Intel '.repeat(17).trim(),gpu:'NVIDIA '.repeat(15).trim(),ram:'16 ГБ '+ 'RAM '.repeat(24).trim(),disk:'80 ГБ '+ 'SSD '.repeat(24).trim()};
+ const text=composePost({headline:'Новая игра Doom',body:'Разработчики представили игру. '.repeat(14),gameFacts:{hit:true,releaseDate:'2026-12-15',rating:90,total:1000,russian:'есть, включая озвучку',requirements:req}},a);
+ assert.ok(text.length<=1024);assert.match(text,/Рейтинг Steam: 90%/);assert.match(text,/✅ Официально подтверждено$/);
+});
+test('idle subscription rows rotate and opted-out or duplicate deliveries are skipped',async()=>{
+ const queries=[],sent=[],stamp=Date.parse('2026-11-30T10:12:00Z');
+ const db={prepare(sql){queries.push(sql);return {run:async()=>({meta:{changes:1}}),bind(...args){return {all:async()=>({results:[{chat_id:'1',message_id:null},{chat_id:'2',message_id:10},{chat_id:'3',message_id:11},{chat_id:'4',message_id:12}]}),first:async()=>args[1]==='3'?null:{mask:1},run:async()=>({meta:{changes:sql.startsWith('INSERT OR IGNORE INTO audience_deliveries')&&args[0]==='4'?0:1}})};}};}};
+ const count=await sendPrivateBatch({DB:db,PUBLISH_ENABLED:'true',TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_CHAT_ID:'@test'},stamp,async(url,opt)=>{sent.push(JSON.parse(opt.body));return Response.json({ok:true,result:{message_id:90}});});
+ assert.equal(count,1);assert.equal(sent[0].chat_id,2);assert.ok(queries.some(x=>x.includes('chat_id IN (')));
 });

@@ -31,11 +31,11 @@ export function newsTag(article,e=assessArticle(article)){
 export function reliability(article,e=assessArticle(article)){
  const text=String(article?.title||'')+' '+String(article?.description||'')+' '+String(article?.feedContext||'');
  const title=String(article?.title||'');
- if(/\b(?:rumou?r|leak|report|claim)\b.{0,50}\b(?:debunked|refuted|denied|false)\b|\b(?:debunked|refuted|denied)\b.{0,50}\b(?:rumou?r|leak|report|claim)\b/i.test(title))return '❌ Информация опровергнута';
- if(e.rumor||/\b(?:rumou?r|reportedly|allegedly|unconfirmed|unverified|might|could|speculation|leak(?:ed)?)\b/i.test(title))return '⚠️ Пока не подтверждено';
+ if(!/\b(?:not|never)\s+(?:yet\s+)?(?:debunked|refuted|denied|false)\b/i.test(title)&&(/\b(?:rumou?r|leak|report|claim)\b.{0,50}\b(?:debunked|refuted|denied|false)\b|\b(?:debunked|refuted|denied)\b.{0,50}\b(?:rumou?r|leak|report|claim)\b/i.test(title)))return '❌ Информация опровергнута';
+ if(e.rumor||/\b(?:rumou?r|reportedly|allegedly|unconfirmed|unverified|might|could|speculation|leak(?:ed)?|not confirmed|not officially confirmed|no official confirmation)\b/i.test(title))return '⚠️ Пока не подтверждено';
  // First-party platform news or explicit attribution to a developer/publisher, not merely "confirmed" in a headline.
- if(['PlayStation Blog','Xbox Wire'].includes(article?.source)&&!/\b(?:rumou?r|reportedly|allegedly|unconfirmed)\b/i.test(text))return '✅ Официально подтверждено';
- if(/\b(?:developer|publisher|developers|publishers|studio|official (?:website|account|statement))\b.{0,65}\b(?:confirmed|confirms|announced|announces|revealed|reveals|published|states|stated)\b|\b(?:officially confirmed|official announcement|official press release)\b/i.test(text)&&!/\b(?:not|never)\s+(?:officially\s+)?confirmed\b/i.test(text))return '✅ Официально подтверждено';
+ if(['PlayStation Blog','Xbox Wire'].includes(article?.source)&&!/\b(?:rumou?r|reportedly|allegedly|unconfirmed|not confirmed|not officially confirmed|no official confirmation)\b/i.test(text))return '✅ Официально подтверждено';
+ if(/\b(?:developer|publisher|developers|publishers|studio|official (?:website|account|statement))\b.{0,65}\b(?:confirmed|confirms|announced|announces|revealed|reveals|published|states|stated)\b|\b(?:officially confirmed|official announcement|official press release)\b/i.test(text)&&!/\b(?:not|never)\s+(?:officially\s+)?(?:confirmed|announced|revealed)|\bno official confirmation\b/i.test(text))return '✅ Официально подтверждено';
  return '⚠️ Пока не подтверждено';
 }
 export function digestCaption(rows){

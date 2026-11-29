@@ -19,7 +19,9 @@ export function composePost(draft,article){
   const footer=gameFooter(draft.gameFacts),tail='\n\n'+newsTag(article)+'\n'+reliability(article);
   const main='🎮 '+headline+'\n\n'+body;
   // Never truncate the news or final status if optional metadata is too long.
-  return main+(main.length+footer.length+tail.length<=1024?footer:'')+tail;
+  const withoutRequirements=gameFooter(draft.gameFacts?{...draft.gameFacts,requirements:null}:null);
+  const safeFooter=main.length+footer.length+tail.length<=1024?footer:main.length+withoutRequirements.length+tail.length<=1024?withoutRequirements:'';
+  return main+safeFooter+tail;
 }
 export class TelegramApiError extends Error{
   constructor(method,status,description){
