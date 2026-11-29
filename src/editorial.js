@@ -117,7 +117,7 @@ export function assessArticle(article){
 // Explicit editorial tiers: genuine bonuses first, important confirmed news next.
 // Rare projects need a concrete gameplay/reveal signal; "indie" alone is insufficient.
 export function eventRoundup(article){
- return /\b(?:state of play|game awards|summer game fest|gamescom|nintendo direct|xbox games showcase|pc gaming show|developer direct|tokyo game show)\b/i.test(article?.title||'')&&/\b(?:everything announced|all (?:the )?announcements|roundup|recap|highlights|all (?:the )?reveals|what was announced)\b/i.test(article?.title||'');
+ return /\b(?:state of play|game awards|summer game fest|gamescom|nintendo direct|xbox games showcase|pc gaming show|developer direct|tokyo game show)\b/i.test(article?.title||'')&&/\b(?:everything announced|all (?:the )?announcements|round[- ]?up|recap|highlights|all (?:the )?reveals|what was announced|every announcement|biggest announcements|every game revealed)\b/i.test(article?.title||'');
 }
 export function rareProject(article){
  const title=String(article?.title||''),context=title+' '+String(article?.description||'');

@@ -80,7 +80,7 @@ export async function runCycle(env,deps={}){
       return {status:quota?'daily_ai_quota':'ai_unavailable',externalRequests,day};
     }
     // Optional enrichment: at most 2 store requests and one HEAD per draft, within the existing 38-request ceiling.
-    const optionalFetch=(...args)=>{if(externalRequests>=35)throw Error('Optional budget exhausted');return editorialFetch(...args);};
+    const optionalFetch=(...args)=>{if(externalRequests>=35||((!deps.now||deps.clock)&&Math.floor(clock()/3600000)!==Math.floor(now/3600000)))throw Error('Optional budget exhausted');return editorialFetch(...args);};
     const facts=await gameFacts(item,draft.steamIds||[],optionalFetch);
     if(facts){draft={...draft,gameFacts:facts};await rememberRelease(env.DB,facts,now);}
     if(!playerBonusPriority(item,editorial)&&env.APPROVED_VIDEO_URLS){selection.videoProof=await approvedVideo({...item,videoCandidates:[...new Set([...(item.videoCandidates||[]),...(draft.videoCandidates||[])])]},env,optionalFetch);}

@@ -141,3 +141,10 @@ test('empty release calendar uses the normal hourly news slot',async()=>{
  const {env,deps,calls}=setup(),monday=Date.parse('2026-11-30T05:00:00Z');
  assert.equal((await runCycle(env,{...deps,now:monday,calendarEntries:async()=>[]})).status,'sent');assert.equal(calls.send,1);
 });
+
+test('calendar with verified dates occupies one hourly slot without AI',async()=>{
+ const {env,deps,calls}=setup(),monday=Date.parse('2026-11-30T05:00:00Z');
+ let sent=0;
+ const r=await runCycle(env,{...deps,now:monday,calendarEntries:async()=>[{name:'Doom',releaseDate:'2026-12-03'}],sendCoverPhoto:async caption=>{sent++;assert.match(caption,/Doom.*3 декабря 2026/);return 90;}});
+ assert.equal(r.status,'sent');assert.equal(r.category,'Календарь релизов');assert.equal(sent,1);assert.equal(calls.ai,0);assert.equal(calls.send,0);assert.equal(await publishedCount(env.DB,dayKey(monday,0)),1);
+});

@@ -72,7 +72,7 @@ export function parseFeed(xml,source,now=null,maxAgeHours=72) {
     const description=cleanText(rawFields[0]||rawFields[1]||rawFields[2],540);
     const feedContext=cleanText(rawFields[2]||rawFields[3]||rawFields[0]||rawFields[1],3200);
     const article={title,url,description,feedContext,publishedAt,source:source.name};
-    const ids=steamIds([url,...rawFields].join(' ')),videos=videoUrls(block);
+    const ids=steamIds([url,...rawFields].join(' ')),videos=[...new Set([...videoUrls(block),...rawFields.flatMap(f=>videoUrls(decodeEntities(f)))])].slice(0,4);
     if(ids.length)article.steamIds=ids;if(videos.length)article.videoCandidates=videos;
     const candidates=mediaUrls(block).map(u=>trustedImageUrl(u,article)).filter(Boolean);
     for(const field of new Set(rawFields.filter(Boolean))){

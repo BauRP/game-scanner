@@ -24,24 +24,28 @@ async function jsonSmall(url,fetchFn){
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>250000)return null;text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}
  finally{await reader.cancel().catch(()=>{});}
 }
+export function russianSupport(value){
+ if(typeof value!=='string'||!value.trim())return null;
+ const list=value.split(/<br\s*\/?>/i)[0].split(',');
+ const entries=list.map(x=>({name:x.replace(/<[^>]*>/g,' ').replace(/\*/g,'').replace(/\s+/g,' ').trim(),audio:/\*/.test(x)}));
+ // A missing/malformed language list is not proof that Russian is absent.
+ if(!entries.some(x=>/^(?:English|French|German|Spanish(?: - .+)?|Italian|Japanese|Korean|Polish|Portuguese(?: - .+)?|Simplified Chinese|Traditional Chinese|Russian)$/i.test(x.name)))return null;
+ const ru=entries.find(x=>/^Russian$/i.test(x.name));
+ return ru?(ru.audio&&/full audio support/i.test(value)?'есть, включая озвучку':'есть, озвучка не подтверждена'):'не указан в Steam';
+}
 export async function steamDetails(id,fetchFn=fetch){
- if(!/^\d{1,10}$/.test(String(id)))return null;
+ if(!/^\d{1,10}$/.test(String(id))||Number(id)<1||Number(id)>4294967295)return null;
  const payload=await jsonSmall(STEAM+'/api/appdetails?appids='+id+'&cc=kz&l=english',fetchFn);
  const app=payload?.[id];const d=app?.data;
  if(!app?.success||d?.type!=='game'||String(d.steam_appid)!==String(id)||!safeName(d.name))return null;
- let russian=null;
- if(typeof d.supported_languages==='string'&&d.supported_languages.length){
-  const languages=d.supported_languages.split(/<br\s*\/?>/i)[0].split(',');
-  const ru=languages.find(x=>/\bRussian\b/i.test(x.replace(/<[^>]*>/g,' ')));
-  russian=ru?(/\*/.test(ru)?'есть, включая озвучку':'есть, озвучка не подтверждена'):'не указан в Steam';
- }
+ const russian=russianSupport(d.supported_languages);
  return {id:String(id),name:d.name,releaseDate:exactDate(d.release_date?.date),upcoming:d.release_date?.coming_soon===true,russian};
 }
 const HIT=/\b(?:AAA|major release|blockbuster|highly anticipated|best[- ]selling|award[- ]winning|grand theft auto|GTA|doom|resident evil|elden ring|witcher|cyberpunk|assassin.s creed|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|civilization|half[- ]life|hollow knight|baldur.s gate|mass effect|metal gear|silent hill|death stranding|borderlands|fable)\b/i;
 export function hitSignal(article){return HIT.test(String(article?.title||'')+' '+String(article?.description||''));}
 export async function gameFacts(article,extraIds=[],fetchFn=fetch){
  const title=' '+cleanName(article?.title)+' ';
- const ids=[...new Set([...steamIds(article?.url),...(article?.steamIds||[]),...extraIds])].filter(x=>/^\d{1,10}$/.test(String(x)));
+ const ids=[...new Set([...steamIds(article?.url),...(article?.steamIds||[]),...extraIds].map(String))].filter(x=>/^\d{1,10}$/.test(x)&&Number(x)>0&&Number(x)<=4294967295);
  // Never attach metadata from one of several possibly unrelated games.
  if(ids.length!==1)return null;
  try{
@@ -69,6 +73,8 @@ export async function discoverRelease(articles,db,now,fetchFn=fetch,excludedIds=
   const ids=[...new Set([...steamIds(article.url),...(article.steamIds||[])])];
   if(ids.length!==1||exclude.has(ids[0]))continue;
   const id=ids[0];
+  // Repeated news feeds must not recheck the same stored upcoming release every hour.
+  if(await recentlyCheckedRelease(db,id,now))continue;
   try{
    const f=await steamDetails(id,fetchFn);
    if(!f)return null;
@@ -96,6 +102,15 @@ export function gameFooter(f){
  return lines.length?'\n\n'+lines.join('\n'):'';
 }
 const CREATE="CREATE TABLE IF NOT EXISTS game_release_calendar (app_id TEXT PRIMARY KEY, name TEXT NOT NULL, release_date TEXT NOT NULL, checked_at TEXT NOT NULL)";
+async function recentlyCheckedRelease(db,id,now){
+ if(!db)return false;
+ try{
+  await db.prepare(CREATE).run();
+  const row=await db.prepare('SELECT checked_at FROM game_release_calendar WHERE app_id=?').bind(id).first();
+  const checked=Date.parse(row?.checked_at||'');
+  return Number.isFinite(checked)&&checked<=now&&now-checked<24*3600000;
+ }catch{return false;}
+}
 export async function rememberRelease(db,f,now){
  if(!db||!f?.hit||!/^\d{1,10}$/.test(f.id))return;
  try{await db.prepare(CREATE).run();if(!f.upcoming||!formatGameDate(f.releaseDate)||!safeName(f.name)){await db.prepare('DELETE FROM game_release_calendar WHERE app_id=?').bind(f.id).run();return;}await db.prepare("INSERT INTO game_release_calendar(app_id,name,release_date,checked_at) VALUES (?,?,?,?) ON CONFLICT(app_id) DO UPDATE SET name=excluded.name,release_date=excluded.release_date,checked_at=excluded.checked_at").bind(f.id,f.name,f.releaseDate,new Date(now).toISOString()).run();}catch{/* Calendar storage is optional. */}

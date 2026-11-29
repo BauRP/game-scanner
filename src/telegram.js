@@ -60,7 +60,7 @@ export async function publishPost(draft,article,env,fetchFn=fetch,selection=unde
   // Enforce branding even if a caller supplies an original image or no selection.
   if(playerBonusPriority(article)>0)return sendCoverPhoto(caption,env,fetchFn);
   // Only verified, explicitly approved direct MP4 URLs; Telegram fetches the bytes.
-  const video=verifiedVideoUrl(selection?.videoProof,env);
+  const video=verifiedVideoUrl(selection?.videoProof,env,article);
   if(video){
     try{const r=await telegramCall(env.TELEGRAM_BOT_TOKEN,'sendVideo',{chat_id:env.TELEGRAM_CHAT_ID,video,caption,supports_streaming:true},fetchFn);selection.videoAccepted=true;return r.message_id;}
     catch(e){if(!(e instanceof TelegramApiError&&e.status===400&&/video|file|media|url|wrong type|failed to get http/i.test(e.description||'')))throw e;}

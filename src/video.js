@@ -3,7 +3,7 @@
 export const MAX_VIDEO_BYTES=20000000;
 // Only the HEAD verifier can create an in-process proof; strings alone are not proof.
 const verified=new WeakSet();
-export function verifiedVideoUrl(proof,env){return proof&&verified.has(proof)&&isApprovedVideoUrl(proof.url,env)?proof.url:null;}
+export function verifiedVideoUrl(proof,env,article){return proof&&verified.has(proof)&&(!article||proof.articleUrl===article.url)&&isApprovedVideoUrl(proof.url,env)?proof.url:null;}
 function safeVideoUrl(value){
  try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.hash&&/\.mp4$/i.test(u.pathname)?u.href:null;}catch{return null;}
 }
@@ -25,6 +25,6 @@ export async function approvedVideo(article,env,fetchFn=fetch){
  try{const r=await fetchFn(url,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3500)});
   const size=r.headers.get('content-length');await r.body?.cancel().catch(()=>{});
   if(!r.ok||!/^video\/mp4(?:;|$)/i.test(r.headers.get('content-type')||'')||!size||!/^\d+$/.test(size)||Number(size)<=0||Number(size)>MAX_VIDEO_BYTES)return null;
-  const proof=Object.freeze({url,bytes:Number(size)});verified.add(proof);return proof;
+  const proof=Object.freeze({url,bytes:Number(size),articleUrl:article.url});verified.add(proof);return proof;
  }catch{return null;}
 }

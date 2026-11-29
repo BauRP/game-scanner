@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {steamIds,exactDate,gameFacts,gameFooter,calendarCaption,calendarEntries,discoverRelease} from '../src/game-details.js';
+import {steamIds,exactDate,gameFacts,gameFooter,calendarCaption,calendarEntries,discoverRelease,russianSupport} from '../src/game-details.js';
 import {approvedVideo,videoUrls,verifiedVideoUrl} from '../src/video.js';
 import {weeklySlot,publishWeekly,POLL_OPTIONS} from '../src/weekly.js';
 import {rareProject,newsPriority} from '../src/editorial.js';
@@ -104,4 +104,38 @@ test('calendar discovers an unselected upcoming hit with at most one store reque
  const f=await discoverRelease([article],db,now,async()=>{calls++;return Response.json(upcoming);});
  assert.equal(f.releaseDate,'2026-12-15');assert.equal(calls,1);assert.equal(saved[0][2],'2026-12-15');
  assert.equal(await discoverRelease([article],db,now,async()=>assert.fail('excluded ID'),['123']),null);
+});
+
+test('Russian language markers require actual Steam language data and an audio legend',()=>{
+ assert.equal(russianSupport('English, Russian<strong>*</strong><br><strong>*</strong>languages with full audio support'),'есть, включая озвучку');
+ assert.equal(russianSupport('English, Russian*'),'есть, озвучка не подтверждена');
+ assert.equal(russianSupport('English, French'),'не указан в Steam');
+ assert.equal(russianSupport('Unknown language data'),null);
+ assert.equal(russianSupport(''),null);
+});
+test('recently checked calendar entry is not requested again',async()=>{
+ const upcoming=structuredClone(details);upcoming[123].data.release_date={coming_soon:true,date:'Dec 15, 2026'};
+ const db={prepare(){return {run:async()=>({}),bind(){return {first:async()=>({checked_at:new Date(now-3600000).toISOString()})};}};}};
+ assert.equal(await discoverRelease([article],db,now,async()=>assert.fail('recent release'),[]),null);
+});
+test('verified video cannot be transferred to a different story',async()=>{
+ const e={...env,APPROVED_VIDEO_URLS:video};
+ const proof=await approvedVideo({...article,videoCandidates:[video]},e,async()=>response());
+ const methods=[];await publishPost(draft,{...article,url:article.url+'-different'},e,async(url)=>{methods.push(url.split('/').pop());return Response.json({ok:true,result:{message_id:1}});},{videoProof:proof,image:null});
+ assert.deepEqual(methods,['sendPhoto']);
+});
+test('free bonus bypasses a real verified video and still uses the original cover',async()=>{
+ const a={...article,title:'Doom free weekend',description:'Play for free this weekend.',videoCandidates:[video]},e={...env,APPROVED_VIDEO_URLS:video};
+ const proof=await approvedVideo(a,e,async()=>response());
+ await publishPost(draft,a,e,async(url,o)=>{assert.match(url,/sendPhoto$/);assert.equal(o.body.get('photo').name,'game-scanner.png');return Response.json({ok:true,result:{message_id:1}});},{videoProof:proof});
+});
+test('encoded RSS video tags can be discovered without fetching a file',()=>{
+ const xml='<rss><channel><item><title>Doom gameplay trailer released</title><link>https://www.gematsu.com/story</link><pubDate>Sun, 29 Nov 2026 15:00:00 GMT</pubDate><description>&lt;video src=&quot;'+video+'&quot;&gt;&lt;/video&gt;</description></item></channel></rss>';
+ assert.deepEqual(parseFeed(xml,{name:'Gematsu',hosts:['www.gematsu.com']})[0].videoCandidates,[video]);
+});
+test('game identity rejects invalid IDs and handles equivalent numeric IDs once',async()=>{
+ let calls=0;
+ const f=await gameFacts({...article,steamIds:[123,'123']},[],async url=>{calls++;return Response.json(url.includes('appdetails')?details:{success:1,query_summary:{total_reviews:10,total_positive:9}});});
+ assert.equal(f.rating,90);assert.equal(calls,2);
+ assert.equal(await gameFacts({...article,steamIds:['0']},[],async()=>assert.fail('invalid ID')),null);
 });
