@@ -24,6 +24,28 @@ const PERMANENT_FREE=/\b(free[- ]to[- ]play|f2p|always free|permanently free|fre
 const QUALITY_SIGNAL=/\b(aaa|aa game|award[- ]winning|critically acclaimed|highly rated|top rated|hit game|blockbuster|best[- ]selling|major release|overwhelmingly positive|very positive|90% positive)\b|\b(gta|grand theft auto|red dead redemption|cyberpunk|the witcher|doom|elden ring|baldur.s gate|resident evil|civilization|assassin.s creed|forza|minecraft|stardew valley|hollow knight|god of war|mass effect)\b/i;
 const RUMOR=/\b(rumou?r|leak(?:ed)?|reportedly|allegedly|unconfirmed|unverified|insider|speculation|might|could|слух|утечк)\b/i;
 
+
+// Hardware coverage is restricted to graphics cards and their manufacturers.
+// A gaming label or a sale does not make a peripheral a game.
+const NON_GPU_PRODUCT=/(?:\b(?:headphones?|earphones?|earbuds?|headsets?|gaming mice|gaming mouse|mouse(?:pad|[- ]pads?)?|mice|keyboards?|keycaps?|wrist[- ]rests?|(?:seat|gaming|lumbar|memory[- ]foam)[- ](?:cushions?|pillows?)|cushions?|pillows?|monitors?|televisions?|(?:smart|oled|mini[- ]led|4k|gaming)[- ]tv(?:s)?|tv(?:s)?|gaming chairs?|office chairs?|desks?|controllers?|gamepads?|joysticks?|microphones?|webcams?|speakers?|soundbars?|smartphones?|tablets?|smartwatches?|laptops?|handheld(?:s| pcs?| consoles?)|(?:gaming|desktop|mini)[- ]pcs?|cpus?|processors?|motherboards?|ssds?|hard drives?|memory kits?|ram kits?|power supplies|psus?|pc cases?|coolers?|routers?|docking stations?|usb hubs?|chargers?|cables?|accessor(?:y|ies)|peripherals?|gadgets?)\b|(?:наушник|гарнитур|клавиатур|коврик|подуш|подставк|монитор|телевизор|мышк|игров(?:ая|ые|ую|ых)\s+мыш|кресл|геймпад|контроллер|джойстик|микрофон|веб[- ]?камер|саундбар|колонк|смартфон|планшет|смарт[- ]?час|ноутбук|процессор|материнск\p{L}*\s+плат|накопител|оперативн\p{L}*\s+памят|блок\p{L}*\s+питани|аксессуар|перифери|гаджет))/iu;
+const GPU_TOPIC=/(?:\b(?:graphics cards?|graphics processing units?|gpus?|geforce|radeon|intel arc|rtx\s*\d{3,4}|gtx\s*\d{3,4}|rx\s*\d{3,4}|dlss|fsr|frame generation|nvidia|amd)\b|видеокарт|графическ\p{L}*\s+(?:процессор|ускорител))/iu;
+const GAME_EVENT=/(?:\b(?:gameplay|game release|game update|patch notes|in[- ]game|new season|game trailer|game expansion|dlc|playtest|open beta|closed beta|game demo|game launch|game developer|game studio|video games?)\b|игров\p{L}*\s+процесс|обновлени\p{L}*\s+игр|релиз\p{L}*\s+игр|трейлер|видеоигр|дополнени\p{L}*\s+к\s+игр)/iu;
+const SHOPPING=/(?:\b(?:deal(?:s)?|discount(?:s|ed)?|sale|save|off|price drop|black friday|cyber monday|buy|shopping|gift edition|review|best|cheapest|bargain|amazon|best buy|pre[- ]?order|launch(?:es|ed)?|unveil(?:s|ed)?|announc(?:es|ed)?)\b|[$€£]|\d+\s*%|скидк|распродаж|снизил|подешев|купить|цен[аыуе]|черн\p{L}*\s+пятниц|ч[её]рн\p{L}*\s+пятниц|киберпонедельник|предзаказ|представил|обзор)/iu;
+// Input support inside a real game is not a peripheral product announcement.
+const GAME_INPUT_SUPPORT=/(?:\b(?:adds?|added|gets?|supports?|support for|introduces?)\s+(?:full\s+|native\s+)?(?:keyboard(?:\s+and\s+mouse)?|mouse(?:\s+and\s+keyboard)?|controller|gamepad|headset)\s+support\b|\b(?:keyboard and mouse|mouse and keyboard|controller|gamepad)\s+support\s+(?:comes|arrives|added|is added)\b|поддержк\p{L}*\s+(?:клавиатур|мыш|геймпад|контроллер))/iu;
+export function offTopicProduct(title,description=''){
+  title=String(title||'');description=String(description||'');
+  const gameSupport=GAME_INPUT_SUPPORT.test(title)&&!SHOPPING.test(title);
+  if(NON_GPU_PRODUCT.test(title)&&!gameSupport)return true;
+  // Catch generic shopping headlines whose actual product is only named in the excerpt.
+  // Do not reject legitimate game or GPU news because a peripheral is mentioned incidentally.
+  if(!GPU_TOPIC.test(title)&&!GAME_EVENT.test(title)&&!gameSupport&&SHOPPING.test(title)){
+    const lead=description.split(/(?:[.!?]\s+|\n)/u)[0]||'';
+    if(NON_GPU_PRODUCT.test(lead)&&!GPU_TOPIC.test(lead)&&!GAME_EVENT.test(lead))return true;
+  }
+  return false;
+}
+
 export function assessArticle(article){
   const title=String(article?.title||'');
   const body=String(article?.description||'');
@@ -32,6 +54,7 @@ export function assessArticle(article){
   if(has(title,/\b(sponsored|advertorial|opinion|rumor roundup|roundup of deals|best cheap games)\b/i))return {eligible:false,reason:'promotional_or_opinion'};
   // Ordinary merchandise announcements are shop ads, not game releases or gaming hardware.
   if(/\b(?:merch(?:andise)?|plush(?:ies)?|figurines?|collectible(?:s)?|apparel)\b/i.test(title)&&/\b(?:pre[- ]?order|available|shop|store|sale|buy|shipping)\b/i.test(title)&&!/\b(?:gameplay|game update|expansion|game release|new game|trailer)\b/i.test(title))return {eligible:false,reason:'merchandise_promotion'};
+  if(offTopicProduct(title,body))return {eligible:false,reason:'non_gpu_product'};
   // A free-to-play launch is a release, not a temporary giveaway.
   const newRelease=has(title,/\b(now available|available now|out now|launch(?:es|ed)?|release(?:d| date)?|announc(?:es|ed|ement))\b/i);
   const freeLaunch=newRelease&&has(combined,/\b(free[- ]to[- ]play|f2p)\b/i)&&!has(combined,/\b(free to keep|giveaway|100% off|claim for free|free for a limited time|free trial|free weekend)\b/i);
