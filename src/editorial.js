@@ -46,6 +46,21 @@ export function offTopicProduct(title,description=''){
   return false;
 }
 
+
+// Detect actual opportunities to play, rather than every mention of the word "free".
+const OPEN_PLAY=/(?:\b(?:free (?:weekends?|trials?|demos?|playtests?|(?:open )?tests?|access|play days)|(?:open|public) (?:beta|playtest|test(?:ing)?)|weekend trials?|demo available|play(?: [\w'-]+){0,5} for free (?:this|until|through|during|over|on)|free to play (?:this weekend|until|through|for a limited time)|(?:play|try|test) (?:the )?(?:game|update|expansion|full game) (?:for )?free|(?:play|try) for free|(?:game|games) (?:are |is )?free (?:this weekend|until|through))\b|бесплатн\p{L}*\s+(?:выходн|тест|доступ|демо)|открыт\p{L}*\s+(?:бета|тест)|(?:поиграть|попробовать|пройти)\s+бесплатно)/iu;
+const EXPIRED_PLAY=/(?:\b(?:free weekend|free trial|free access|open beta|playtest|free test|free play days) (?:has |already |has already )?(?:ended|expired|closed|is over)\b|\bno longer (?:available|playable) for free\b|бесплатн\p{L}*\s+(?:доступ|выходн\p{L}*|тест)\s+(?:заверш|законч))/iu;
+// Confirmed player opportunities always outrank routine news, including across photo modes.
+export function playerBonusPriority(article,editorial=assessArticle(article)){
+  if(!editorial.eligible||editorial.rumor)return 0;
+  const text=String(article?.title||'')+' '+String(article?.description||'');
+  if(EXPIRED_PLAY.test(text))return 0;
+  if(editorial.accessType==='giveaway')return 1;
+  if(editorial.accessType==='trial'&&OPEN_PLAY.test(text)&&!/\b(?:closed beta|invite[- ]only|subscription required|active subscription|requires (?:an? )?(?:active )?subscription|paid access|paid trial|game pass members|ps plus members)\b/i.test(text))return 1;
+  if(editorial.accessType==='addon'&&/\b(?:free to keep|keep forever|claim for free|100% off|free for a limited time)\b/i.test(text)&&!/\b(?:subscription required|active subscription|requires (?:an? )?(?:active )?subscription)\b/i.test(text))return 1;
+  return 0;
+}
+
 export function assessArticle(article){
   const title=String(article?.title||'');
   const body=String(article?.description||'');
@@ -58,7 +73,7 @@ export function assessArticle(article){
   // A free-to-play launch is a release, not a temporary giveaway.
   const newRelease=has(title,/\b(now available|available now|out now|launch(?:es|ed)?|release(?:d| date)?|announc(?:es|ed|ement))\b/i);
   const freeLaunch=newRelease&&has(combined,/\b(free[- ]to[- ]play|f2p)\b/i)&&!has(combined,/\b(free to keep|giveaway|100% off|claim for free|free for a limited time|free trial|free weekend)\b/i);
-  const trial=has(combined,/\b(free demo|demo available|free trial|free weekend|weekend trial|play for free (?:this|until)|open beta|closed beta|playtest)\b/i);
+  const trial=OPEN_PLAY.test(combined)||has(combined,/\b(free demo|demo available|free trial|free weekend|weekend trial|play for free (?:this|until)|open beta|closed beta|playtest)\b/i);
   const keep=has(combined,/\b(free to keep|keep forever|claim for free|100% off)\b/i);
   const ownership=has(combined,/\b(free to keep|keep forever|yours to keep|permanent ownership)\b/i);
   const rumor=has(title,RUMOR)||has(body,/\b(?:reportedly|allegedly|unconfirmed|according to (?:a |an )?(?:leak|insider)|rumou?r suggests)\b/i);
@@ -68,6 +83,7 @@ export function assessArticle(article){
   const exitsEarlyAccess=has(title,/\b(?:leaves|exits|out of|ends|graduat(?:es|ed|ing) from) early access\b/i);
   const expired=has(combined,/\b(giveaway (?:has )?ended|offer (?:has )?expired|no longer free|deal (?:has )?ended)\b/i);
   if(has(title,/\b(?:giveaway ends|last chance|final hours)\b/i)&&has(body,/\b(?:giveaway|offer|promotion|deal) (?:has |already |has already )?(?:ended|expired)\b|\bno longer available for free\b/i))return {eligible:false,reason:'expired_giveaway'};
+  if(trial&&EXPIRED_PLAY.test(combined))return {eligible:false,reason:'expired_trial'};
   if(expired&&has(combined,GIVEAWAY))return {eligible:false,reason:'expired_giveaway'};
   if(subscription&&has(combined,GIVEAWAY)&&!freeLaunch&&(!keep||has(combined,/\b(?:subscription required|active subscription|requires (?:an? )?(?:active )?subscription)\b/i)))return {eligible:true,category:CATEGORIES[rumor?14:1],rumor,accessType:'subscription'};
   if(expansion&&has(combined,GIVEAWAY)&&!freeLaunch)return {eligible:true,category:CATEGORIES[rumor?14:4],rumor,accessType:'addon'};
