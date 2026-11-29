@@ -11,12 +11,20 @@ export function topicFor(article,e=assessArticle(article)){
  const c=CATEGORIES.indexOf(e.category);
  return c===0||c===12?TOPICS[0]:c===2?TOPICS[1]:c===3?TOPICS[2]:c===5?TOPICS[3]:c===6?TOPICS[4]:null;
 }
-export function localizationNews(article){
+export function localizationCandidate(article){
  const t=String(article?.title||''),d=String(article?.description||'');
- const lang=/\bRussian (?:language|locali[sz]ation|voice(?: acting|over| dubbing)?|audio|dubbing|subtitles|translation|text|support)\b|русск\w* (?:озвучк|язык|локализац|перевод|субтитр)/iu;
- const change=/\b(?:adds?|added|adding|gets?|received?|receives|now supports?|now available|has been added|introduces?|arrives?|released?|launches?)\b|добав|появил|получил/iu;
- const unofficial=/\b(?:fan[- ]made|unofficial|modders?|rumou?r|reportedly|might|could|leak(?:ed)?)\b|неофициальн|фанатск|слух/iu;
- return lang.test(t)&&change.test(t+' '+d)&&!unofficial.test(t+' '+d);
+ const lang=/\bRussian (?:language|locali[sz]ation|voice(?: acting|[- ]?over| dubbing)?|audio|dubbing|subtitles|translation|text|support)\b|русск[\p{L}]*\s+(?:озвучк|язык|локализац|перевод|субтитр)/iu;
+ const change=/\b(?:adds?|added|adding|gets?|received?|receives|now supports?|now available|has been added|introduces?|arrives?|released?|launches?|rolls out|update brings|patch brings|is now supported)\b|добав|появил|получил/iu;
+ return lang.test(t)&&change.test(t+' '+d);
+}
+export function localizationNews(article){
+ const text=String(article?.title||'')+' '+String(article?.description||'');
+ const unofficial=/\b(?:fan[- ]made|unofficial|modders?|rumou?r|reportedly|might|could|leak(?:ed)?|not added|not available|will add|plans? to add)\b|неофициальн|фанатск|слух|не добав/iu;
+ return localizationCandidate(article)&&!unofficial.test(text);
+}
+export function localizationEligible(article,history){
+ if(!localizationCandidate(article))return true;
+ return localizationNews(article)&&localizationAllowed(history);
 }
 export function localizationAllowed(history){
  // At most one dedicated localization news in any 20 tracked news posts.
@@ -54,8 +62,8 @@ export function preferenceBonus(stats,recent=[]){
   const s=stats?.[t.key]||{};
   const votes=Number(s.votes||0),total=Number(s.totalVotes||0),posts=Number(s.posts||0),average=Number(s.average||0),baseline=Number(s.baseline||0);
   let bonus=0;
-  if(total>=10&&votes/total>=0.35)bonus+=1;
-  if(posts>=5&&baseline>0&&average>=baseline*1.25)bonus+=1;
+  if(Number.isFinite(total)&&Number.isFinite(votes)&&total>=10&&votes<=total&&votes/total>=0.35)bonus+=1;
+  if(posts>=5&&Number.isFinite(average)&&Number.isFinite(baseline)&&baseline>0&&average>=baseline*1.25&&Number(s.observed??posts)>=5)bonus+=1;
   if((counts.get(t.key)||0)>=2)bonus=0;
   return [t.key,bonus];
  }));

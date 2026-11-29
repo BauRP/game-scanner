@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {TOPICS,localizationNews,localizationAllowed,newsTag,reliability,digestCaption,preferenceBonus} from '../src/channel-features.js';
-import {applyChoice,menu,positiveReactions,receiveWebhook,webhookSecret,setupWebhook,MAX_PRIVATE_BATCH,sameChannel,sendPrivateBatch} from '../src/audience.js';
+import {TOPICS,localizationNews,localizationAllowed,localizationEligible,newsTag,reliability,digestCaption,preferenceBonus} from '../src/channel-features.js';
+import {applyChoice,menu,positiveReactions,receiveWebhook,webhookSecret,setupWebhook,MAX_PRIVATE_BATCH,sameChannel,sendPrivateBatch,audienceWeights,processUpdate} from '../src/audience.js';
 import {minimumRequirements,requirementsFooter} from '../src/game-details.js';
 import {composePost} from '../src/telegram.js';
 const a={title:'Doom release date announced',description:'The developer confirmed the date.',source:'Gematsu',url:'https://www.gematsu.com/story'};
@@ -70,4 +70,29 @@ test('idle subscription rows rotate and opted-out or duplicate deliveries are sk
  const db={prepare(sql){queries.push(sql);return {run:async()=>({meta:{changes:1}}),bind(...args){return {all:async()=>({results:[{chat_id:'1',message_id:null},{chat_id:'2',message_id:10},{chat_id:'3',message_id:11},{chat_id:'4',message_id:12}]}),first:async()=>args[1]==='3'?null:{mask:1},run:async()=>({meta:{changes:sql.startsWith('INSERT OR IGNORE INTO audience_deliveries')&&args[0]==='4'?0:1}})};}};}};
  const count=await sendPrivateBatch({DB:db,PUBLISH_ENABLED:'true',TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_CHAT_ID:'@test'},stamp,async(url,opt)=>{sent.push(JSON.parse(opt.body));return Response.json({ok:true,result:{message_id:90}});});
  assert.equal(count,1);assert.equal(sent[0].chat_id,2);assert.ok(queries.some(x=>x.includes('chat_id IN (')));
+});
+
+test('unofficial localization cannot sneak past the five percent dedicated news limit',()=>{
+ const history=Array.from({length:19},()=>({localization:0}));
+ const official={...a,title:'Doom update brings Russian language support'};
+ assert.equal(localizationEligible(official,history),true);
+ assert.equal(localizationEligible(official,history.slice(1)),false);
+ assert.equal(localizationEligible({...a,title:'Doom Russian voice acting fan-made mod released'},history),false);
+ assert.equal(localizationEligible({...a,title:'В Doom добавили русскую озвучку'},history),true);
+ assert.equal(localizationEligible({...a,title:'Doom will add Russian voice acting'},history),false);
+});
+test('audience balances mature polls and ignores missing reaction data',async()=>{
+ const db={prepare(sql){return {run:async()=>({}),bind(){return {all:async()=>({results:sql.includes('audience_polls')?[{votes_json:'[1,0,0,0,0]'},{votes_json:'[15,5,0,0,0]'}]:[{topic:'sale',posts:20,observed:1,average:100},{topic:'free',posts:6,observed:6,average:2}]})};}};}};
+ const weights=await audienceWeights(db,[],Date.parse('2026-11-30T10:00:00Z'));
+ assert.equal(weights.free,1);assert.equal(weights.sale,0);
+ assert.equal((await audienceWeights(db,[{topic:'free'},{topic:'free'}],Date.parse('2026-11-30T10:00:00Z'))).free,0);
+});
+test('reaction and poll updates are restricted to existing channel records and newer snapshots',async()=>{
+ const writes=[];const db={prepare(sql){return {run:async()=>({}),bind(...args){return {run:async()=>{writes.push({sql,args});return {};}};}};}};
+ const env={DB:db,TELEGRAM_CHAT_ID:'@games'};
+ await processUpdate({update_id:4,message_reaction_count:{chat:{username:'other'},message_id:7,date:8,reactions:[]}},env);assert.equal(writes.length,0);
+ await processUpdate({update_id:5,message_reaction_count:{chat:{username:'games'},message_id:7,date:8,reactions:[{type:{type:'emoji',emoji:'👍'},total_count:3}]}},env);
+ assert.match(writes[0].sql,/WHERE message_id=\? AND/);assert.deepEqual(writes[0].args,[3,8,5,7,8,8,5]);
+ await processUpdate({update_id:6,poll:{id:'p1',question:'Какие новости вам интереснее всего?',options:TOPICS.map((x,i)=>({text:x.label,voter_count:i}))}},env);
+ assert.match(writes[1].sql,/WHERE poll_id=\? AND update_id<\?/);
 });

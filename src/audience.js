@@ -18,11 +18,12 @@ export async function audienceHistory(db){
 export async function audienceWeights(db,history,now){
  try{
   await initAudience(db);const start=new Date(now-30*86400000).toISOString();
-  const r=await db.prepare("SELECT topic,COUNT(*) AS posts,AVG(reactions) AS average FROM audience_posts WHERE created_at>=? AND created_at<? AND topic!='' GROUP BY topic").bind(start,new Date(now-86400000).toISOString()).all();
-  const p=await db.prepare("SELECT votes_json FROM audience_polls WHERE created_at>=? ORDER BY created_at DESC LIMIT 1").bind(start).first();
-  const votes=JSON.parse(p?.votes_json||'[]');const totalVotes=votes.reduce((n,x)=>n+(Number(x)||0),0);
-  const rows=r.results||[];const count=rows.reduce((n,x)=>n+Number(x.posts||0),0);
-  const baseline=count?rows.reduce((n,x)=>n+Number(x.posts||0)*Number(x.average||0),0)/count:0;
+  const r=await db.prepare("SELECT topic,COUNT(*) AS posts,COUNT(CASE WHEN reaction_date>0 THEN 1 END) AS observed,AVG(CASE WHEN reaction_date>0 THEN reactions END) AS average FROM audience_posts WHERE created_at>=? AND created_at<? AND topic!='' GROUP BY topic").bind(start,new Date(now-86400000).toISOString()).all();
+  const p=await db.prepare("SELECT votes_json FROM audience_polls WHERE created_at>=? AND update_id>=0 ORDER BY created_at DESC LIMIT 5") .bind(start).all();
+  const validVotes=(p.results||[]).map(x=>{try{return JSON.parse(x.votes_json);}catch{return [];}}).filter(x=>Array.isArray(x)&&x.length===TOPICS.length&&x.every(n=>Number.isSafeInteger(n)&&n>=0));
+  const votes=validVotes.find(x=>x.reduce((n,v)=>n+v,0)>=10)||[];const totalVotes=votes.reduce((n,x)=>n+x,0);
+  const rows=r.results||[];const count=rows.reduce((n,x)=>n+Number(x.observed||0),0);
+  const baseline=count?rows.reduce((n,x)=>n+Number(x.observed||0)*Number(x.average||0),0)/count:0;
   const stats={};TOPICS.forEach((t,i)=>{const row=rows.find(x=>x.topic===t.key)||{};stats[t.key]={...row,baseline,votes:votes[i]||0,totalVotes};});
   return preferenceBonus(stats,history.slice(0,6).map(x=>x.topic));
  }catch{return {};}
@@ -108,7 +109,7 @@ export async function receiveWebhook(request,env,fetchFn=fetch){
 }
 export async function setupWebhook(env,origin,fetchFn=fetch){
  if(!env.TELEGRAM_BOT_TOKEN||!env.DB||!/^https:\/\/[a-z0-9.-]+$/i.test(origin))return false;
- const r=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/setWebhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:origin+'/telegram-webhook',secret_token:await webhookSecret(env.TELEGRAM_BOT_TOKEN),allowed_updates:['message','message_reaction_count','poll'],max_connections:2,drop_pending_updates:false}),signal:AbortSignal.timeout(12000)});
+ const r=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/setWebhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:origin+'/telegram-webhook',secret_token:await webhookSecret(env.TELEGRAM_BOT_TOKEN),allowed_updates:['message','message_reaction_count','poll'],max_connections:1,drop_pending_updates:false}),signal:AbortSignal.timeout(12000)});
  const data=await r.json().catch(()=>null);return r.ok&&data?.ok===true&&data.result===true;
 }
 export async function sendPrivateBatch(env,now,fetchFn=fetch){

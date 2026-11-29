@@ -12,7 +12,7 @@ import {gameFacts,rememberRelease,discoverRelease} from './game-details.js';
 import {approvedVideo} from './video.js';
 import {playerBonusPriority,assessArticle} from './editorial.js';
 import {publishWeekly} from './weekly.js';
-import {localizationNews,localizationAllowed,audienceRecord} from './channel-features.js';
+import {localizationEligible,audienceRecord} from './channel-features.js';
 import {audienceHistory,audienceWeights,saveAudiencePost,sendPrivateBatch,receiveWebhook,setupWebhook} from './audience.js';
 const intVal=(value,fallback,min,max)=>{const n=Number(value);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;};
 const adminAllowed=(request,env)=>Boolean(env.ADMIN_KEY&&request.headers.get('Authorization')==='Bearer '+env.ADMIN_KEY);
@@ -50,14 +50,13 @@ export async function runCycle(env,deps={}){
   const titleIndex=prepareTitleIndex(previousTitles);
   const recent=await recentCategories(env.DB,now);
   const history=await audienceHistory(env.DB),weights=await audienceWeights(env.DB,history,now);
-  const allowLocalization=localizationAllowed(history);
   let news;
   try{news=await (deps.fetchNews||fetchNews)(editorialFetch,now,intVal(env.MAX_ARTICLE_AGE_HOURS,72,1,168));}catch{await releaseHour(env.DB,now);return {status:'feed_unavailable',day};}
   const {articles,errors=[],feedStats=[]}=news;
   const checks=[],quality=await readQuality(env.DB);
   let draftsTried=0,rejected=0;
     try{
-  for await(const selection of photoCandidates(articles.filter(a=>(allowLocalization||!localizationNews(a))&&!previousTitles.has(titleKey(a.title))&&!isSimilarTitle(a.title,titleIndex)),{fetchFn:editorialFetch,findImage:deps.findArticleImage,wasAttempted:url=>alreadyAttempted(env.DB,url),useImages:env.USE_SOURCE_IMAGES==='true',quality,checks,recentCategories:recent,audience:weights})){
+  for await(const selection of photoCandidates(articles.filter(a=>localizationEligible(a,history)&&!previousTitles.has(titleKey(a.title))&&!isSimilarTitle(a.title,titleIndex)),{fetchFn:editorialFetch,findImage:deps.findArticleImage,wasAttempted:url=>alreadyAttempted(env.DB,url),useImages:env.USE_SOURCE_IMAGES==='true',quality,checks,recentCategories:recent,audience:weights})){
     const {article:item,editorial}=selection;
     if(draftsTried>=2)break;
     // Never start delivery in a different hour from the reservation.
