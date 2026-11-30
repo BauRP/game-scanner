@@ -1,3 +1,4 @@
+import {consoleTopic,consoleAllowance} from './editorial.js';
 export async function initialize(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS posts (url TEXT PRIMARY KEY, day_key TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, telegram_message_id INTEGER)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_posts_day_status ON posts(day_key,status)").run();
@@ -110,4 +111,23 @@ export async function recentCategories(db,now){
  const r=await db.prepare("SELECT result_json FROM cycle_history WHERE hour_key>=? ORDER BY hour_key DESC LIMIT 6").bind(hourKey(now-6*3600000)).all();
  return (r.results||[]).map(x=>JSON.parse(x.result_json)).filter(x=>x.status==='sent'&&x.category).map(x=>x.category);
  }catch{return [];}
+}
+
+// Ledger-based quota is independent of optional audience statistics.
+// Record before Telegram delivery: an ambiguous send cannot bypass the limit.
+const CONSOLE_TABLE="CREATE TABLE IF NOT EXISTS console_news_attempts (url TEXT PRIMARY KEY, created_at TEXT NOT NULL)";
+export async function consoleBudget(db){
+ try{
+  await db.prepare(CONSOLE_TABLE).run();
+  const rows=await db.prepare("SELECT p.title,CASE WHEN c.url IS NULL THEN 0 ELSE 1 END AS marked FROM posts p LEFT JOIN console_news_attempts c ON c.url=p.url WHERE (p.status='sent' OR c.url IS NOT NULL) AND p.url NOT LIKE 'game-scanner:%' ORDER BY p.created_at DESC,p.url DESC LIMIT 19").all();
+  if(!Array.isArray(rows?.results))return consoleAllowance(null);
+  return consoleAllowance(rows.results.map(x=>({console:Number(x.marked)===1||consoleTopic({title:x.title}).kind==='console'})));
+ }catch{return consoleAllowance(null);}
+}
+export async function recordConsoleAttempt(db,item,now){
+ try{
+  await db.prepare(CONSOLE_TABLE).run();
+  const r=await db.prepare("INSERT OR IGNORE INTO console_news_attempts(url,created_at) VALUES (?,?)").bind(item.url,new Date(now).toISOString()).run();
+  return Number(r?.meta?.changes||0)===1;
+ }catch{return false;}
 }

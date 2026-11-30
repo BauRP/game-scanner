@@ -1,4 +1,4 @@
-import {CATEGORIES,assessArticle,playerBonusPriority,newsPriority} from './editorial.js';
+import {CATEGORIES,assessArticle,playerBonusPriority,newsPriority,consoleTopic} from './editorial.js';
 export const TOPICS=Object.freeze([
  {key:'free',label:'🎁 Бесплатные игры',tag:'#БесплатныеИгры',bit:1},
  {key:'release',label:'🎮 Новые игры и релизы',tag:'#Релизы',bit:2},
@@ -32,6 +32,7 @@ export function localizationAllowed(history){
 }
 export function newsTag(article,e=assessArticle(article)){
  if(localizationNews(article))return '#РусскийЯзык';
+ const console=consoleTopic(article);if(console.kind==='console')return console.platform==='both'?'#PlayStation #Xbox':console.platform==='playstation'?'#PlayStation':'#Xbox';
  const topic=topicFor(article,e);if(topic)return topic.tag;
  const tags={4:'#Обновления',7:'#Рекорды',8:'#ИгровыеСерии',9:'#ИИВИграх',10:'#Экранизации',11:'#Киберспорт',13:'#Исправления',14:'#Слухи',15:'#Индустрия'};
  return tags[CATEGORIES.indexOf(e.category)]||'#ИгровыеНовости';

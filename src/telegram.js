@@ -2,7 +2,7 @@ import {requireRussianDraft} from './translator.js';
 import {findArticleImage} from './images.js';
 import {coverPngBytes} from './cover.js';
 import {sourceByName} from './sources.js';
-import {offTopicProduct,offTopicScreen,playerBonusPriority} from './editorial.js';
+import {offTopicProduct,offTopicScreen,offTopicTechnology,consoleTopic,playerBonusPriority} from './editorial.js';
 import {gameFooter} from './game-details.js';
 import {verifiedVideoUrl} from './video.js';
 import {newsTag} from './channel-features.js';
@@ -11,6 +11,8 @@ export function composePost(draft,article){
   const body=String(draft.body||'').replace(/[\r\n]/g,' ').trim().slice(0,420);
   if(offTopicProduct(article?.title,article?.description)||offTopicProduct(headline,body))throw new Error('Editorial policy: non_gpu_product');
   if(offTopicScreen(article?.title,article?.description)||offTopicScreen(headline,body))throw new Error('Editorial policy: non_game_screen_content');
+  if(offTopicTechnology(article?.title,article?.description,article?.source)||offTopicTechnology(headline,body))throw new Error('Editorial policy: non_game_technology');
+  if(consoleTopic(article).kind==='blocked'||consoleTopic({title:headline,description:body}).kind==='blocked')throw new Error('Editorial policy: minor_or_unverified_console_news');
   // Validate the original publisher and URL internally; never expose attribution in the caption.
   const publisher=sourceByName(article?.source);
   let url;

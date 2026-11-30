@@ -2,7 +2,7 @@ import {commissionOnce,commissioningStatus} from './commissioning.js';
 import {photoCandidates} from './photo-selection.js';
 import {readQuality,saveQuality,qualityStatus} from './source-quality.js';
 import {fetchNews} from './news.js';
-import {initialize,dayKey,alreadyAttempted,publishedCount,claim,markSent,markFailed,releaseClaim,reserveHour,recentTitleKeys,titleKey,recordCycle,cycleHistory,releaseHour,isSimilarTitle,recentCategories,prepareTitleIndex} from './storage.js';
+import {initialize,dayKey,alreadyAttempted,publishedCount,claim,markSent,markFailed,releaseClaim,reserveHour,recentTitleKeys,titleKey,recordCycle,cycleHistory,releaseHour,isSimilarTitle,recentCategories,prepareTitleIndex,consoleBudget,recordConsoleAttempt} from './storage.js';
 import {writePost,EditorialSkip} from './ai.js';
 import {previewHtml,previewStatus,createAiPreview,refreshPreviewImage} from './preview.js';
 import {usageStatus} from './usage.js';
@@ -10,7 +10,7 @@ import {russianDraftProblem} from './translator.js';
 import {publishPost,telegramCall} from './telegram.js';
 import {gameFacts,rememberRelease,discoverRelease} from './game-details.js';
 import {approvedVideo} from './video.js';
-import {playerBonusPriority,assessArticle} from './editorial.js';
+import {playerBonusPriority,assessArticle,consoleTopic} from './editorial.js';
 import {publishWeekly} from './weekly.js';
 import {localizationEligible,audienceRecord} from './channel-features.js';
 import {audienceHistory,audienceWeights,saveAudiencePost,sendPrivateBatch,receiveWebhook,setupWebhook} from './audience.js';
@@ -53,10 +53,11 @@ export async function runCycle(env,deps={}){
   let news;
   try{news=await (deps.fetchNews||fetchNews)(editorialFetch,now,intVal(env.MAX_ARTICLE_AGE_HOURS,72,1,168));}catch{await releaseHour(env.DB,now);return {status:'feed_unavailable',day};}
   const {articles,errors=[],feedStats=[]}=news;
+  const consolePolicy=articles.some(a=>consoleTopic(a).kind==='console')?await consoleBudget(env.DB):{allowed:false,preferred:false};
   const checks=[],quality=await readQuality(env.DB);
   let draftsTried=0,rejected=0;
     try{
-  for await(const selection of photoCandidates(articles.filter(a=>localizationEligible(a,history)&&!previousTitles.has(titleKey(a.title))&&!isSimilarTitle(a.title,titleIndex)),{fetchFn:editorialFetch,findImage:deps.findArticleImage,wasAttempted:url=>alreadyAttempted(env.DB,url),useImages:env.USE_SOURCE_IMAGES==='true',quality,checks,recentCategories:recent,audience:weights})){
+  for await(const selection of photoCandidates(articles.filter(a=>(consoleTopic(a).kind!=='console'||consolePolicy.allowed)&&localizationEligible(a,history)&&!previousTitles.has(titleKey(a.title))&&!isSimilarTitle(a.title,titleIndex)),{fetchFn:editorialFetch,findImage:deps.findArticleImage,wasAttempted:url=>alreadyAttempted(env.DB,url),useImages:env.USE_SOURCE_IMAGES==='true',quality,checks,recentCategories:recent,audience:weights,preferConsole:consolePolicy.preferred})){
     const {article:item,editorial}=selection;
     if(draftsTried>=2)break;
     // Never start delivery in a different hour from the reservation.
@@ -90,6 +91,11 @@ export async function runCycle(env,deps={}){
     // Use spare capacity only; never spend an extra request when the selected game already yielded facts.
     if(!facts&&externalRequests<32)await discoverRelease(articles.filter(x=>{const e=assessArticle(x);return e.eligible&&!e.rumor;}),env.DB,now,optionalFetch,[...(item.steamIds||[]),...(draft.steamIds||[])]);
     if((!deps.now||deps.clock)&&Math.floor(clock()/3600000)!==Math.floor(now/3600000)){await releaseClaim(env.DB,item.url);return {status:'hour_expired',day};}
+    if(consoleTopic(item).kind==='console'){
+      // Recheck immediately before delivery, reserve even if Telegram later times out.
+      if(!(await consoleBudget(env.DB)).allowed||!await recordConsoleAttempt(env.DB,item,now)){await releaseClaim(env.DB,item.url);continue;}
+      if((!deps.now||deps.clock)&&Math.floor(clock()/3600000)!==Math.floor(now/3600000)){await markFailed(env.DB,item.url);return {status:'hour_expired',day};}
+    }
     try{
       const messageId=await (deps.publishPost||publishPost)(draft,item,env,deps.fetchFn||fetch,selection);
       if(!Number.isInteger(messageId)||messageId<=0)throw Error('Missing Telegram message ID');
