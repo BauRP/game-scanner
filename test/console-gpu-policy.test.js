@@ -103,5 +103,5 @@ test('important gaming divisions qualify even without a console name in headline
  assert.equal(consoleTopic(other).kind,'console');assert.equal(consoleTopic(other).platform,'xbox');
 });
 test('minor consumer console deals and anecdotes do not qualify as news',()=>{
- for(const title of ['Best PS5 deals announced for Black Friday','Xbox fan discovers new trick','PS5 buying guide released'])assert.equal(assessArticle(a(title)).eligible,false);
+ for(const title of ['Best PS5 deals announced for Black Friday','Xbox fan discovers new trick','PS5 buying guide released'])assert.equal(assessArticle(a(title)).eligible,false,title);
 });
