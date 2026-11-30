@@ -64,8 +64,9 @@ const CONSOLE_XB=/\b(?:Xbox(?:\s+(?:Series\s*[XS]|One|Game Pass|Wire|Game Studio
 const PC_EVIDENCE=/\b(?:Steam|Epic Games(?: Store)?|GOG|PC(?:\s+(?:version|release|gaming|players|port|Game Pass))?|Windows(?:\s+PC)?|PC Game Pass)\b|(?:^|[^\p{L}])ПК(?:$|[^\p{L}])|компьютерн[\p{L}]*\s+(?:верси|игр)/iu;
 const CONSOLE_HARDWARE=/\b(?:console|consoles|PS[45](?:\s*Pro)?|PlayStation\s*[45](?:\s*Pro)?|Xbox Series\s*[XS]|Xbox One|next[- ]gen(?:eration)? Xbox|next[- ]gen(?:eration)? PlayStation)\b|консол|приставк/iu;
 const CONSOLE_SYSTEM=/\b(?:system (?:software|update|firmware)|firmware update|dashboard update|backward compatibility|backwards compatibility|major outage|service outage|servers? down|security breach|cross[- ]play|cloud gaming|hardware recall|price (?:increase|cut)|official price|launch price|discontinued|ends? support|end of support|shutdown|store closure|game preservation|Developer Direct|State of Play|Xbox Games Showcase)\b|системн[\p{L}]*\s+(?:обновлени|программ)|прошивк|обратн[\p{L}]*\s+совместим|массов[\p{L}]*\s+сбо|серь[её]зн[\p{L}]*\s+сбо|отзыв[\p{L}]*\s+консол|повышени[\p{L}]*\s+цен|снижени[\p{L}]*\s+цен|прекращени[\p{L}]*\s+поддерж/iu;
-const CONSOLE_EVENT=/\b(?:announc(?:es|ed|ement)?|reveal(?:s|ed)?|unveil(?:s|ed)?|launch(?:es|ed)?|release(?:s|d| date)?|debut|introduc(?:es|ed)?|coming to|arrives?|out now|now available|available now|delayed|postponed|cancelled|canceled|new model|new console|next[- ]gen(?:eration)?|exclusive|gameplay|trailer|major update|adds?|added|gets?|new games?|lineup|line-up|game pass|PS Plus|PlayStation Plus|record sales|sales milestone|free to keep|free weekend|open beta)\b|анонс|представ|выпуст|релиз|выход|выходит|выш[еёллаи]|нов[\p{L}]*\s+(?:игр|консол|модел)|эксклюзив|трейлер|геймплей|игров[\p{L}]*\s+процесс|перен[её]с|отмен|обновлени|добав|бесплатн[\p{L}]*\s+игр/iu;
+const CONSOLE_EVENT=/\b(?:announc(?:es|ed|ement)?|reveal(?:s|ed)?|unveil(?:s|ed)?|launch(?:es|ed)?|release(?:s|d| date)?|debut|introduc(?:es|ed)?|coming to|arrives?|out now|now available|available now|delayed|postponed|cancelled|canceled|new model|new console|next[- ]gen(?:eration)?|exclusive|gameplay|trailer|major update|adds?|added|gets?|new games?|lineup|line-up|game pass|PS Plus|PlayStation Plus|record sales|sales milestone|free to keep|free weekend|free play days|free trial|free demo|open beta)\b|анонс|представ|выпуст|релиз|выход|выходит|выш[еёллаи]|нов[\p{L}]*\s+(?:игр|консол|модел)|эксклюзив|трейлер|геймплей|игров[\p{L}]*\s+процесс|перен[её]с|отмен|обновлени|добав|бесплатн[\p{L}]*\s+(?:игр|выходн|доступ|демо|тест)/iu;
 const CONSOLE_PERSONAL=/\b(?:my|your|his|her|a user's|one user's|one player's|one owner's|a player's|a fan's|reddit user|player's|owner's)\s+(?:\w+\s+){0,3}(?:PS[45]|PlayStation|Xbox|console)|\b(?:repair(?:ing|ed)?|fix your|how to fix|teardown|modded console|jailbreak|unboxing|used console|refurbished console|one (?:player|owner|user)|a (?:player|owner|user) (?:says|reports|claims)|(?:PS[45]|Xbox|PlayStation|console) (?:broke|broken|died|overheated|caught fire))\b|у (?:одного|пользователя|игрока|владельца)|сломал|ремонт|почин|разборк|распаковк|перегрел|взлом[\p{L}]*\s+консол/iu;
+const CONSOLE_LOW_VALUE=/\b(?:buying guide|best deals?|best price|cheapest|black friday deal|cyber monday deal|unboxing|hands[- ]on review|how to|tips and tricks|should you buy|one fan|fan finds?|fan creates?|fan builds?|fan discovers?|fan notices?|player finds?|player discovers?)\b|как (?:купить|починить|настроить)|совет[\p{L}]*\s+по\s+покупк|один\s+(?:игрок|владелец)|фанат[\p{L}]*\s+(?:наш[её]л|сделал|обнаружил)/iu;
 const UNRELATED_COMPANY=/\b(?:Microsoft|Sony)\b/iu;
 const GAME_BUSINESS=/\b(?:gaming|games?|gaming division|game studios?|game development|game developer|game publisher|Xbox|PlayStation)\b|игров[\p{L}]*\s+(?:подразделени|студи|индустри)|видеоигр/iu;
 export function consoleTopic(article){
@@ -77,8 +78,8 @@ export function consoleTopic(article){
  // Explicit PC availability means an ordinary multiplatform game, except console-system news.
  const system=CONSOLE_SYSTEM.test(title),business=(ps||xb||UNRELATED_COMPANY.test(title))&&COMPANY_IMPORTANT.test(title)&&GAME_BUSINESS.test(text);
  const hardware=(ps||xb)&&CONSOLE_HARDWARE.test(title)&&CONSOLE_EVENT.test(title)&&!GAME_SUBJECT.test(title)&&!/\b(?:game|games|gameplay|DLC|trailer)\b|(?:^|[^\p{L}])игр[\p{L}]*\b/iu.test(title);
- const platform=ps||xb||((psAny||xbAny)&&CONSOLE_EVENT.test(title))||Boolean(official&&CONSOLE_EVENT.test(title));
- if((psAny||xbAny||official)&&CONSOLE_PERSONAL.test(title))return {kind:'blocked'};
+ const platform=ps||xb||business||((psAny||xbAny)&&CONSOLE_EVENT.test(title))||Boolean(official&&CONSOLE_EVENT.test(title));
+ if((psAny||xbAny||official)&&(CONSOLE_PERSONAL.test(title)||CONSOLE_LOW_VALUE.test(title)))return {kind:'blocked'};
  if(!platform){
   if(UNRELATED_COMPANY.test(title)&&!GAME_BUSINESS.test(text)&&!GPU_DIRECT.test(title))return {kind:'blocked'};
   return {kind:'none'};
@@ -88,7 +89,7 @@ export function consoleTopic(article){
  const important=system||business||hardware||CONSOLE_EVENT.test(title);
  if(!important)return ps||xb?{kind:'blocked'}:{kind:'none'};
  if(RUMOR.test(title)||/\b(?:reportedly|allegedly|unconfirmed|according to (?:a |an )?(?:leak|insider))\b/i.test(lead))return {kind:'blocked'};
- return {kind:'console',platform:psAny&&xbAny?'both':psAny?'playstation':xbAny?'xbox':official};
+ return {kind:'console',platform:psAny&&xbAny?'both':psAny?'playstation':xbAny?'xbox':official||(/\bSony\b/i.test(title)?'playstation':/\bMicrosoft\b/i.test(title)?'xbox':'both')};
 }
 export function gpuTopic(title,description=''){
  title=String(title||'');description=String(description||'');
@@ -106,7 +107,7 @@ export function offTopicTechnology(title,description='',source=''){
  if(!GAME_EVENT.test(t)&&!GAME_SUBJECT.test(t)){
   if((CPU_SUBJECT.test(t)||CPU_SUBJECT.test(lead)&&SOFTWARE_SUBJECT.test(t))&&!GPU_DIRECT.test(t))return true;
   if(SOFTWARE_SUBJECT.test(t)&&SOFTWARE_ACTION.test(t)&&!GPU_DRIVER.test(t)&&!GPU_GAME_FEATURE.test(t)&&!GAME_BUSINESS.test(t))return true;
-  if((GPU_COMPANY.test(t)||GPU_COMPANY.test(lead))&&TOOL_SUBJECT.test(lead)&&!GPU_DRIVER.test(t))return true;
+  if((GPU_COMPANY.test(t)||GPU_COMPANY.test(lead))&&TOOL_SUBJECT.test(lead)&&!GPU_DRIVER.test(t)&&!GPU_DIRECT.test(t))return true;
  }
  // A technology-only feed cannot make generic software a gaming story.
  if(source==='TechPowerUp'&&!gpuTopic(t,d)&&!GAME_EVENT.test(t)&&!GAME_SUBJECT.test(t)&&consoleTopic({title:t,description:d,source}).kind!=='console')return true;

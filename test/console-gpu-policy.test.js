@@ -83,3 +83,25 @@ test('console navigation keeps public status labels removed',()=>{
  const text=composePost({headline:'Вышло крупное обновление PS5',body:'Обновление системы доступно игрокам.'},article);
  assert.match(text,/#PlayStation$/);assert.doesNotMatch(text,/Официально подтверждено|Пока не подтверждено|Информация опровергнута/);
 });
+
+test('Xbox Free Play Days retains bonus priority and counts towards console quota',async()=>{
+ const item=a('Xbox Free Play Days begin','Play for free this weekend.');
+ const {playerBonusPriority}=await import('../src/editorial.js');
+ assert.equal(assessArticle(item).eligible,true);
+ assert.equal(consoleTopic(item).kind,'console');
+ assert.equal(playerBonusPriority(item),1);
+ const choices=[];
+ for await(const x of photoCandidates([a('Doom gameplay trailer revealed','','PC Gamer',2),item],{useImages:false}))choices.push(x);
+ assert.equal(choices[0].article,item);assert.equal(choices[0].image,null);
+ const text=composePost({headline:'Бесплатные выходные Xbox',body:'Игроки могут бесплатно поиграть в эти выходные.'},item);
+ assert.match(text,/#Xbox$/);
+});
+test('important gaming divisions qualify even without a console name in headline',()=>{
+ const item=a('Sony announces acquisition of a game studio','The deal expands its gaming division.');
+ assert.equal(consoleTopic(item).kind,'console');assert.equal(consoleTopic(item).platform,'playstation');
+ const other=a('Microsoft acquires a game developer','The gaming division expands.');
+ assert.equal(consoleTopic(other).kind,'console');assert.equal(consoleTopic(other).platform,'xbox');
+});
+test('minor consumer console deals and anecdotes do not qualify as news',()=>{
+ for(const title of ['Best PS5 deals announced for Black Friday','Xbox fan discovers new trick','PS5 buying guide released'])assert.equal(assessArticle(a(title)).eligible,false);
+});
