@@ -49,7 +49,81 @@ export function screenTopic(title,description=''){
 }
 export function offTopicScreen(title,description=''){return screenTopic(title,description)==='blocked';}
 
-// Hardware coverage is restricted to graphics cards and their manufacturers.
+// Classify the subject, not the brand or an incidental platform mention.
+const GPU_DIRECT=/(?:\b(?:graphics cards?|discrete GPUs?|graphics processing units?|GPUs?|GeForce|Radeon RX|Intel Arc|RTX\s*\d{3,4}|GTX\s*\d{3,4}|RX\s*\d{3,4})\b|видеокарт|графическ[\p{L}]*\s+(?:процессор|ускорител))/iu;
+const GPU_DRIVER=/(?:\b(?:GeForce|Game Ready|Radeon|Adrenalin|Arc|GPU|graphics)\b.{0,45}\b(?:drivers?|driver update)\b|\b(?:drivers?|driver update)\b.{0,45}\b(?:GeForce|Radeon|Arc|GPU|graphics)\b|драйвер[\p{L}]*.{0,45}(?:видеокарт|GeForce|Radeon|Arc)|(?:GeForce|Radeon|Arc).{0,45}драйвер)/iu;
+const GPU_COMPANY=/\b(?:NVIDIA|AMD|Advanced Micro Devices|Intel Arc)\b/iu;
+const COMPANY_IMPORTANT=/\b(?:appoints?|appointed|names? (?:a |new )?CEO|CEO (?:steps down|resigns|retires)|chief executive|acquisition|acquires?|merger|merges?|earnings|quarterly (?:results|revenue)|financial results|major layoffs|factory closure|manufacturing (?:deal|agreement)|strategic partnership|GPU roadmap)\b|назначил|генеральн[\p{L}]*\s+директор|поглощени|слияни|финансов[\p{L}]*\s+(?:результат|отч[её]т)|квартальн[\p{L}]*\s+(?:выручк|отч[её]т)|массов[\p{L}]*\s+увольнени/iu;
+const CPU_SUBJECT=/\b(?:Ryzen|Threadripper|EPYC|Core i[3579]|Core Ultra|CPU|CPUs|processors?|motherboards?|BIOS|AGESA|SMU|ZenSMU|Curve Optimizer|PBO|integrated graphics|iGPU|APU)\b|процессор|материнск[\p{L}]*\s+плат|встроенн[\p{L}]*\s+график/iu;
+const TOOL_SUBJECT=/\b(?:ZenSMU|Ryzen Master|MSI Afterburner|overclock(?:ing|er|ed)?|undervolt(?:ing|er|ed)?|tuning (?:tool|utility|software|app)|(?:tool|utility|software|application|app) (?:for|to) (?:tune|overclock|undervolt|monitor|benchmark)|hardware monitor(?:ing)?|stress test(?:ing)? (?:tool|utility|software)|benchmark(?:ing)? (?:tool|utility|software)|fan control (?:tool|utility|software)|Linux (?:kernel|distribution|distro)|firmware utility)\b|разгон|андервольт|утилит|программ[\p{L}]*\s+(?:для\s+)?(?:разгон|настройк|мониторинг|тестирован)|(?:графическ[\p{L}]*\s+)?приложени[\p{L}]*\s+для\s+(?:разгон|настройк|мониторинг)/iu;
+const SOFTWARE_SUBJECT=/\b(?:utility|utilities|tool|software|app|application|program)\b|утилит|программ|приложени/iu;
+const SOFTWARE_ACTION=/\b(?:released?|launch(?:es|ed)?|now available|new version|updated?|announc(?:es|ed)?|unveil(?:s|ed)?|introduc(?:es|ed)?)\b|выпуст|представ|выход|обнов|нов[\p{L}]*\s+верси/iu;
+const GPU_GAME_FEATURE=/\b(?:DLSS|FSR|frame generation|ray tracing|FPS boost)\b|генераци[\p{L}]*\s+кадр|трассировк[\p{L}]*\s+луч/iu;
+const CONSOLE_PS=/\b(?:PlayStation(?:\s*[45](?:\s*Pro)?)?|PS[45](?:\s*Pro)?|PSN|PlayStation Plus|PS Plus|Sony Interactive Entertainment|PlayStation Studios|State of Play)\b|плейстейшн/iu;
+const CONSOLE_XB=/\b(?:Xbox(?:\s+(?:Series\s*[XS]|One|Game Pass|Wire|Game Studios))?|Microsoft Gaming|Xbox Games Showcase|Developer Direct)\b|иксбокс/iu;
+const PC_EVIDENCE=/\b(?:Steam|Epic Games(?: Store)?|GOG|PC(?:\s+(?:version|release|gaming|players|port|Game Pass))?|Windows(?:\s+PC)?|PC Game Pass)\b|(?:^|[^\p{L}])ПК(?:$|[^\p{L}])|компьютерн[\p{L}]*\s+(?:верси|игр)/iu;
+const CONSOLE_HARDWARE=/\b(?:console|consoles|PS[45](?:\s*Pro)?|PlayStation\s*[45](?:\s*Pro)?|Xbox Series\s*[XS]|Xbox One|next[- ]gen(?:eration)? Xbox|next[- ]gen(?:eration)? PlayStation)\b|консол|приставк/iu;
+const CONSOLE_SYSTEM=/\b(?:system (?:software|update|firmware)|firmware update|dashboard update|backward compatibility|backwards compatibility|major outage|service outage|servers? down|security breach|cross[- ]play|cloud gaming|hardware recall|price (?:increase|cut)|official price|launch price|discontinued|ends? support|end of support|shutdown|store closure|game preservation|Developer Direct|State of Play|Xbox Games Showcase)\b|системн[\p{L}]*\s+(?:обновлени|программ)|прошивк|обратн[\p{L}]*\s+совместим|массов[\p{L}]*\s+сбо|серь[её]зн[\p{L}]*\s+сбо|отзыв[\p{L}]*\s+консол|повышени[\p{L}]*\s+цен|снижени[\p{L}]*\s+цен|прекращени[\p{L}]*\s+поддерж/iu;
+const CONSOLE_EVENT=/\b(?:announc(?:es|ed|ement)?|reveal(?:s|ed)?|unveil(?:s|ed)?|launch(?:es|ed)?|release(?:s|d| date)?|debut|introduc(?:es|ed)?|coming to|arrives?|out now|now available|available now|delayed|postponed|cancelled|canceled|new model|new console|next[- ]gen(?:eration)?|exclusive|gameplay|trailer|major update|adds?|added|gets?|new games?|lineup|line-up|game pass|PS Plus|PlayStation Plus|record sales|sales milestone|free to keep|free weekend|free play days|free trial|free demo|open beta)\b|анонс|представ|выпуст|релиз|выход|выходит|выш[еёллаи]|нов[\p{L}]*\s+(?:игр|консол|модел)|эксклюзив|трейлер|геймплей|игров[\p{L}]*\s+процесс|перен[её]с|отмен|обновлени|добав|бесплатн[\p{L}]*\s+(?:игр|выходн|доступ|демо|тест)/iu;
+const CONSOLE_PERSONAL=/\b(?:my|your|his|her|a user's|one user's|one player's|one owner's|a player's|a fan's|reddit user|player's|owner's)\s+(?:\w+\s+){0,3}(?:PS[45]|PlayStation|Xbox|console)|\b(?:repair(?:ing|ed)?|fix your|how to fix|teardown|modded console|jailbreak|unboxing|used console|refurbished console|one (?:player|owner|user)|a (?:player|owner|user) (?:says|reports|claims)|(?:PS[45]|Xbox|PlayStation|console) (?:broke|broken|died|overheated|caught fire))\b|у (?:одного|пользователя|игрока|владельца)|сломал|ремонт|почин|разборк|распаковк|перегрел|взлом[\p{L}]*\s+консол/iu;
+const CONSOLE_LOW_VALUE=/\b(?:buying guide|best (?:PS[45]|PlayStation|Xbox|console) deals?|best deals?|best price|cheapest|black friday deal|cyber monday deal|unboxing|hands[- ]on review|how to|tips and tricks|should you buy|one fan|fan finds?|fan creates?|fan builds?|fan discovers?|fan notices?|player finds?|player discovers?)\b|как (?:купить|починить|настроить)|совет[\p{L}]*\s+по\s+покупк|один\s+(?:игрок|владелец)|фанат[\p{L}]*\s+(?:наш[её]л|сделал|обнаружил)/iu;
+const UNRELATED_COMPANY=/\b(?:Microsoft|Sony)\b/iu;
+const GAME_BUSINESS=/\b(?:gaming|games?|gaming division|game studios?|game development|game developer|game publisher|Xbox|PlayStation)\b|игров[\p{L}]*\s+(?:подразделени|студи|индустри)|видеоигр/iu;
+export function consoleTopic(article){
+ const title=String(article?.title||''),body=String(article?.description||'');
+ const lead=body.slice(0,540),text=title+' '+lead;
+ const ps=CONSOLE_PS.test(title),xb=CONSOLE_XB.test(title);
+ const psAny=ps||CONSOLE_PS.test(lead),xbAny=xb||CONSOLE_XB.test(lead);
+ const official=article?.source==='PlayStation Blog'?'playstation':article?.source==='Xbox Wire'?'xbox':'';
+ // Explicit PC availability means an ordinary multiplatform game, except console-system news.
+ const system=CONSOLE_SYSTEM.test(title),business=(ps||xb||UNRELATED_COMPANY.test(title))&&COMPANY_IMPORTANT.test(title)&&GAME_BUSINESS.test(text);
+ const hardware=(ps||xb)&&CONSOLE_HARDWARE.test(title)&&CONSOLE_EVENT.test(title)&&!GAME_SUBJECT.test(title)&&!/\b(?:game|games|gameplay|DLC|trailer)\b|(?:^|[^\p{L}])игр[\p{L}]*\b/iu.test(title);
+ const platform=ps||xb||business||((psAny||xbAny)&&CONSOLE_EVENT.test(title))||Boolean(official&&CONSOLE_EVENT.test(title));
+ if((psAny||xbAny||official)&&(CONSOLE_PERSONAL.test(title)||CONSOLE_LOW_VALUE.test(title)))return {kind:'blocked'};
+ if(!platform){
+  if(UNRELATED_COMPANY.test(title)&&!GAME_BUSINESS.test(text)&&!GPU_DIRECT.test(title))return {kind:'blocked'};
+  return {kind:'none'};
+ }
+ if(!system&&!business&&!hardware&&PC_EVIDENCE.test(text))return {kind:'none'};
+ if(UNRELATED_COMPANY.test(title)&&!GAME_BUSINESS.test(text)&&!ps&&!xb)return {kind:'blocked'};
+ const important=system||business||hardware||CONSOLE_EVENT.test(title);
+ if(!important)return ps||xb?{kind:'blocked'}:{kind:'none'};
+ if(RUMOR.test(title)||/\b(?:reportedly|allegedly|unconfirmed|according to (?:a |an )?(?:leak|insider))\b/i.test(lead))return {kind:'blocked'};
+ return {kind:'console',platform:psAny&&xbAny?'both':psAny?'playstation':xbAny?'xbox':official||(/\bSony\b/i.test(title)?'playstation':/\bMicrosoft\b/i.test(title)?'xbox':'both')};
+}
+export function gpuTopic(title,description=''){
+ title=String(title||'');description=String(description||'');
+ const lead=description.split(/(?:[.!?]\s+|\n)/u)[0]||'';
+ if(TOOL_SUBJECT.test(title)||CPU_SUBJECT.test(title)&&!GPU_DIRECT.test(title))return false;
+ if(GPU_DIRECT.test(title)||GPU_DRIVER.test(title))return true;
+ // GPU manufacturers' material corporate events, not every story mentioning AMD/NVIDIA.
+ if(GPU_COMPANY.test(title)&&COMPANY_IMPORTANT.test(title)&&!CPU_SUBJECT.test(lead))return true;
+ return !GAME_EVENT.test(title)&&GPU_DIRECT.test(lead)&&!CPU_SUBJECT.test(lead)&&!TOOL_SUBJECT.test(lead)&&!SOFTWARE_SUBJECT.test(lead);
+}
+export function offTopicTechnology(title,description='',source=''){
+ const t=String(title||''),d=String(description||''),lead=d.split(/(?:[.!?]\s+|\n)/u)[0]||'';
+ // Official game drivers may mention tuning incidentally; a standalone utility is never a news subject.
+ if(TOOL_SUBJECT.test(t)||SOFTWARE_SUBJECT.test(t)&&CPU_SUBJECT.test(t+' '+lead))return true;
+ if(!GAME_EVENT.test(t)&&!GAME_SUBJECT.test(t)){
+  if((CPU_SUBJECT.test(t)||CPU_SUBJECT.test(lead)&&SOFTWARE_SUBJECT.test(t))&&!GPU_DIRECT.test(t))return true;
+  if(SOFTWARE_SUBJECT.test(t)&&SOFTWARE_ACTION.test(t)&&!GPU_DRIVER.test(t)&&!GPU_GAME_FEATURE.test(t)&&!GAME_BUSINESS.test(t))return true;
+  if((GPU_COMPANY.test(t)||GPU_COMPANY.test(lead))&&TOOL_SUBJECT.test(lead)&&!GPU_DRIVER.test(t)&&!GPU_DIRECT.test(t))return true;
+ }
+ // A technology-only feed cannot make generic software a gaming story.
+ if(source==='TechPowerUp'&&!gpuTopic(t,d)&&!GAME_EVENT.test(t)&&!GAME_SUBJECT.test(t)&&consoleTopic({title:t,description:d,source}).kind!=='console')return true;
+ return false;
+}
+// At most three console stories in any 20 news publications; no minimum quota.
+// Require at least six prior publications and space console stories apart.
+export function consoleAllowance(history){
+ if(!Array.isArray(history))return {allowed:false,preferred:false};
+ const recent=history.slice(0,19),count=recent.filter(x=>x?.console===true||Number(x?.console)===1).length;
+ const spaced=!recent.slice(0,4).some(x=>x?.console===true||Number(x?.console)===1);
+ const allowed=recent.length>=6&&spaced&&count+1<=Math.floor((recent.length+1)*15/100);
+ return {allowed,preferred:allowed&&count<2};
+}
+
+// Hardware coverage is restricted to graphics cards and their manufacturers, plus approved console events.
 // A gaming label or a sale does not make a peripheral a game.
 const NON_GPU_PRODUCT=/(?:\b(?:headphones?|earphones?|earbuds?|headsets?|gaming mice|gaming mouse|mouse(?:pad|[- ]pads?)?|mice|keyboards?|keycaps?|wrist[- ]rests?|(?:seat|gaming|lumbar|memory[- ]foam)[- ](?:cushions?|pillows?)|cushions?|pillows?|monitors?|televisions?|(?:smart|oled|mini[- ]led|4k|gaming)[- ]tv(?:s)?|tv(?:s)?|gaming chairs?|office chairs?|desks?|controllers?|gamepads?|joysticks?|microphones?|webcams?|speakers?|soundbars?|smartphones?|tablets?|smartwatches?|laptops?|handheld(?:s| pcs?| consoles?)|(?:gaming|desktop|mini)[- ]pcs?|cpus?|processors?|motherboards?|ssds?|hard drives?|memory kits?|ram kits?|power supplies|psus?|pc cases?|coolers?|routers?|docking stations?|usb hubs?|chargers?|cables?|accessor(?:y|ies)|peripherals?|gadgets?)\b|(?:наушник|гарнитур|клавиатур|коврик|подуш|подставк|монитор|телевизор|мышк|игров(?:ая|ые|ую|ых)\s+мыш|кресл|геймпад|контроллер|джойстик|микрофон|веб[- ]?камер|саундбар|колонк|смартфон|планшет|смарт[- ]?час|ноутбук|процессор|материнск\p{L}*\s+плат|накопител|оперативн\p{L}*\s+памят|блок\p{L}*\s+питани|аксессуар|перифери|гаджет))/iu;
 const GPU_TOPIC=/(?:\b(?:graphics cards?|graphics processing units?|gpus?|geforce|radeon|intel arc|rtx\s*\d{3,4}|gtx\s*\d{3,4}|rx\s*\d{3,4}|dlss|fsr|frame generation|nvidia|amd)\b|видеокарт|графическ\p{L}*\s+(?:процессор|ускорител))/iu;
@@ -95,12 +169,15 @@ export function assessArticle(article){
   // Ordinary merchandise announcements are shop ads, not game releases or gaming hardware.
   if(/\b(?:merch(?:andise)?|plush(?:ies)?|figurines?|collectible(?:s)?|apparel)\b/i.test(title)&&/\b(?:pre[- ]?order|available|shop|store|sale|buy|shipping)\b/i.test(title)&&!/\b(?:gameplay|game update|expansion|game release|new game|trailer)\b/i.test(title))return {eligible:false,reason:'merchandise_promotion'};
   if(offTopicProduct(title,body))return {eligible:false,reason:'non_gpu_product'};
+  if(offTopicTechnology(title,body,article.source))return {eligible:false,reason:'non_game_technology'};
   const screen=screenTopic(title,body);
   if(screen==='blocked')return {eligible:false,reason:'non_game_screen_content'};
   if(screen==='adaptation'){
     const rumor=RUMOR.test(title)||/\b(?:reportedly|allegedly|unconfirmed|rumou?r suggests)\b/i.test(body);
     return {eligible:true,category:CATEGORIES[rumor?14:10],rumor};
   }
+  const console=consoleTopic(article);
+  if(console.kind==='blocked')return {eligible:false,reason:'minor_or_unverified_console_news'};
   // A free-to-play launch is a release, not a temporary giveaway.
   const newRelease=has(title,/\b(now available|available now|out now|launch(?:es|ed)?|release(?:d| date)?|announc(?:es|ed|ement))\b/i);
   const freeLaunch=newRelease&&has(combined,/\b(free[- ]to[- ]play|f2p)\b/i)&&!has(combined,/\b(free to keep|giveaway|100% off|claim for free|free for a limited time|free trial|free weekend)\b/i);
@@ -133,7 +210,7 @@ export function assessArticle(article){
   else if(has(combined,/\b(major update|season update|new season|patch notes|expansion|dlc|update brings)\b/i))c=4;
   else if(has(combined,/\b(open beta|closed beta|playtest|demo available|steam next fest|free demo)\b/i))c=12;
   else if(has(combined,/\b(discount|steam sale|epic sale|50% off|75% off|sale begins|price drop)\b/i))c=5;
-  else if(has(combined,/\b(nvidia|amd|radeon|geforce|intel arc|gpu|graphics card|dlss|fsr|frame generation|fps boost)\b/i))c=6;
+  else if(gpuTopic(title,body))c=6;
   else if(has(combined,/\b(record player count|concurrent players|sales record|best[- ]selling|player record|steam charts)\b/i))c=7;
   else if(has(combined,/\b(esports?|tournament|world championship|grand final)\b/i))c=11;
   else if(has(combined,/\b(ai npc|generative ai|ai[- ]powered game|artificial intelligence in games)\b/i))c=9;
