@@ -2,7 +2,7 @@ import {requireRussianDraft} from './translator.js';
 import {findArticleImage} from './images.js';
 import {coverPngBytes} from './cover.js';
 import {sourceByName} from './sources.js';
-import {offTopicProduct,playerBonusPriority} from './editorial.js';
+import {offTopicProduct,offTopicScreen,playerBonusPriority} from './editorial.js';
 import {gameFooter} from './game-details.js';
 import {verifiedVideoUrl} from './video.js';
 import {newsTag} from './channel-features.js';
@@ -10,6 +10,7 @@ export function composePost(draft,article){
   const headline=String(draft.headline||'').replace(/[\r\n]/g,' ').trim().slice(0,85);
   const body=String(draft.body||'').replace(/[\r\n]/g,' ').trim().slice(0,420);
   if(offTopicProduct(article?.title,article?.description)||offTopicProduct(headline,body))throw new Error('Editorial policy: non_gpu_product');
+  if(offTopicScreen(article?.title,article?.description)||offTopicScreen(headline,body))throw new Error('Editorial policy: non_game_screen_content');
   // Validate the original publisher and URL internally; never expose attribution in the caption.
   const publisher=sourceByName(article?.source);
   let url;

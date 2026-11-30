@@ -25,6 +25,30 @@ const QUALITY_SIGNAL=/\b(aaa|aa game|award[- ]winning|critically acclaimed|highl
 const RUMOR=/\b(rumou?r|leak(?:ed)?|reportedly|allegedly|unconfirmed|unverified|insider|speculation|might|could|слух|утечк)\b/i;
 
 
+// Film coverage is opt-in: a game publisher's name or a gaming site is not evidence
+// that a movie is an adaptation. Only direct game adaptations and real game news qualify.
+const SCREEN=/\b(?:movies?|films?|cinemas?|theat(?:er|re)s?|box[- ]office|theatrical|opening weekend|opening[- ]day gross|ticket sales|TV (?:show|series|adaptation|drama)|television (?:show|series|adaptation)|animated (?:feature|movie|film|series|show)|live[- ]action (?:movie|film|series|show|adaptation)|Netflix (?:series|show|movie|film)|HBO (?:series|show|drama)|Disney\+ (?:series|show|movie|film)|streaming (?:series|show|service)|season finale|film adaptation|movie adaptation|cinematic universe|Oscar(?:s)?|Academy Awards)\b|мультфильм|кинотеатр|кинопрокат|кассов[\p{L}]*\s+сбор|кинокартин|кинофильм|фильм|сериал|экранизац|анимационн[\p{L}]*\s+(?:лент|картин|сериал)|телешоу|телевизионн[\p{L}]*\s+(?:шоу|сериал)/iu;
+const SCREEN_RECEIPTS=/\bbox[- ]office\b|\b(?:theatrical|cinema|theat(?:er|re))\s+(?:release|run|gross|debut|opening)\b|\b(?:grossed|grosses|earned|earns|made|makes|raked in|takes in|opened with|opens with)\b.{0,65}\b(?:million|billion)\b.{0,80}\b(?:worldwide|domestic|overseas|theaters?|cinemas?|opening weekend|days in release)\b|кассов[\p{L}]*\s+сбор|кинопрокат|(?:собра[ллаи]|заработа[ллаи])[\s\S]{0,65}(?:млн|миллион|млрд)[\s\S]{0,80}(?:прокат|кинотеатр)/iu;
+const GAME_ADAPTATION=/\b(?:based on|adapted from|adaptation of|inspired by)\s+(?:(?:the|a|an|popular|hit|beloved|original|successful|classic|best[- ]selling|award[- ]winning)\s+){0,5}(?:[\w'’:-]+\s+){0,8}(?:video[- ]?games?|game series|game franchise|gaming franchise|computer games?)\b|\b(?:video[- ]?game|computer[- ]game|game[- ]to[- ]screen)\s+(?:movie|film|TV|television|screen|live[- ]action|animated|Netflix|HBO)?\s*(?:adaptations?|movies?|films?|series|shows?)\b|\b(?:video[- ]?games?|game series|game franchise)\b.{0,60}\b(?:gets?|getting|receives?|receiving|adapted into|turned into|becomes?)\b.{0,40}\b(?:movies?|films?|TV series|television series|animated series|live[- ]action adaptation)\b|(?:по мотивам|на основе|основан[\p{L}]*\s+на|экранизац[\p{L}]*|адаптац[\p{L}]*|по)\s+(?:[\p{L}\p{N}«»"'’:-]+\s+){0,5}(?:видеоигр[\p{L}]*|компьютерн[\p{L}]*\s+игр[\p{L}]*|игров[\p{L}]*\s+(?:сери[\p{L}]*|франшиз[\p{L}]*)|игр[еуыа])(?=$|[^\p{L}])/iu;
+const NOT_ADAPTATION=/\b(?:not (?:an? |the )?(?:video[- ]?game |game )?adaptation|not based on|unrelated to (?:the |a )?(?:video )?game|original (?:movie|film|screenplay|story) (?:not|unrelated))\b|не (?:является экранизац|основан[\p{L}]* на игр|по мотивам игр)|не связан[\p{L}]*\s+с\s+(?:видео)?игр/iu;
+const GAME_SUBJECT=/\b(?:gameplay|playable|game update|game release|game launch|game adaptation|video[- ]?game adaptation of|in[- ]game|patch notes|DLC|game expansion|playtest|game demo|open beta|(?:launches|releases|coming|available|out now) (?:on|for) (?:Steam|PC|PS[45]|PlayStation|Xbox|Nintendo Switch)|game (?:based on|adapted from|inspired by)|video[- ]?game (?:based on|adapted from|inspired by))\b|игров[\p{L}]*\s+процесс|геймплей|внутриигров|обновлени[\p{L}]*\s+игр|дополнени[\p{L}]*\s+к\s+игр|(?:игр[\p{L}]*|видеоигр[\p{L}]*)\s+(?:по мотивам|на основе|выходит|вышла|вышел)|(?:релиз|выход|анонс)\s+(?:новой\s+)?(?:видео)?игр|демоверси|бета[- ]?тест/iu;
+const GAME_TECH=/\b(?:film grain|film[- ]grain|film simulation|movie mode|movie editor|theater mode|theatre mode|cinematic mode)\b|пл[её]ночн[\p{L}]*\s+зернист|режим кинотеатра/giu;
+function screenText(s){return String(s||'').replace(GAME_TECH,' ');}
+function screenLead(s){return screenText(s).split(/\n|[.!?]\s+/u).slice(0,2).join(' ').slice(0,900);}
+export function screenTopic(title,description=''){
+ const t=screenText(title),lead=screenLead(description),evidence=t+' '+lead;
+ const titleScreen=SCREEN.test(t)||SCREEN_RECEIPTS.test(t);
+ const leadScreen=SCREEN.test(lead)||SCREEN_RECEIPTS.test(lead);
+ // A real game can be based on a film or contain a movie tie-in. Do not confuse
+ // this with a film based on a game. A box-office headline is never game news.
+ const gameMain=GAME_SUBJECT.test(t)||(!titleScreen&&GAME_SUBJECT.test(lead));
+ if(!titleScreen&&!leadScreen)return 'none';
+ if(gameMain&&!SCREEN_RECEIPTS.test(t)&&!/\b(?:movie|film|TV series|television series)\s+(?:trailer|premiere|review|release date|casting)\b|(?:трейлер|премьера|рецензия|дата выхода)\s+(?:мультфильм|фильм|сериал)/iu.test(t))return 'game';
+ if(GAME_ADAPTATION.test(evidence)&&!NOT_ADAPTATION.test(evidence))return 'adaptation';
+ return 'blocked';
+}
+export function offTopicScreen(title,description=''){return screenTopic(title,description)==='blocked';}
+
 // Hardware coverage is restricted to graphics cards and their manufacturers.
 // A gaming label or a sale does not make a peripheral a game.
 const NON_GPU_PRODUCT=/(?:\b(?:headphones?|earphones?|earbuds?|headsets?|gaming mice|gaming mouse|mouse(?:pad|[- ]pads?)?|mice|keyboards?|keycaps?|wrist[- ]rests?|(?:seat|gaming|lumbar|memory[- ]foam)[- ](?:cushions?|pillows?)|cushions?|pillows?|monitors?|televisions?|(?:smart|oled|mini[- ]led|4k|gaming)[- ]tv(?:s)?|tv(?:s)?|gaming chairs?|office chairs?|desks?|controllers?|gamepads?|joysticks?|microphones?|webcams?|speakers?|soundbars?|smartphones?|tablets?|smartwatches?|laptops?|handheld(?:s| pcs?| consoles?)|(?:gaming|desktop|mini)[- ]pcs?|cpus?|processors?|motherboards?|ssds?|hard drives?|memory kits?|ram kits?|power supplies|psus?|pc cases?|coolers?|routers?|docking stations?|usb hubs?|chargers?|cables?|accessor(?:y|ies)|peripherals?|gadgets?)\b|(?:наушник|гарнитур|клавиатур|коврик|подуш|подставк|монитор|телевизор|мышк|игров(?:ая|ые|ую|ых)\s+мыш|кресл|геймпад|контроллер|джойстик|микрофон|веб[- ]?камер|саундбар|колонк|смартфон|планшет|смарт[- ]?час|ноутбук|процессор|материнск\p{L}*\s+плат|накопител|оперативн\p{L}*\s+памят|блок\p{L}*\s+питани|аксессуар|перифери|гаджет))/iu;
@@ -35,6 +59,7 @@ const SHOPPING=/(?:\b(?:deal(?:s)?|discount(?:s|ed)?|sale|save|off|price drop|bl
 const GAME_INPUT_SUPPORT=/(?:\b(?:adds?|added|gets?|supports?|support for|introduces?)\s+(?:full\s+|native\s+)?(?:keyboard(?:\s+and\s+mouse)?|mouse(?:\s+and\s+keyboard)?|controller|gamepad|headset)\s+support\b|\b(?:keyboard and mouse|mouse and keyboard|controller|gamepad)\s+support\s+(?:comes|arrives|added|is added)\b|поддержк\p{L}*\s+(?:клавиатур|мыш|геймпад|контроллер))/iu;
 export function offTopicProduct(title,description=''){
   title=String(title||'');description=String(description||'');
+  title=title.replace(/\b(?:TV|television)\s+(?:series|show|adaptation|drama)\b/gi,'screen work');
   const gameSupport=GAME_INPUT_SUPPORT.test(title)&&!SHOPPING.test(title);
   if(NON_GPU_PRODUCT.test(title)&&!gameSupport)return true;
   // Catch generic shopping headlines whose actual product is only named in the excerpt.
@@ -70,6 +95,12 @@ export function assessArticle(article){
   // Ordinary merchandise announcements are shop ads, not game releases or gaming hardware.
   if(/\b(?:merch(?:andise)?|plush(?:ies)?|figurines?|collectible(?:s)?|apparel)\b/i.test(title)&&/\b(?:pre[- ]?order|available|shop|store|sale|buy|shipping)\b/i.test(title)&&!/\b(?:gameplay|game update|expansion|game release|new game|trailer)\b/i.test(title))return {eligible:false,reason:'merchandise_promotion'};
   if(offTopicProduct(title,body))return {eligible:false,reason:'non_gpu_product'};
+  const screen=screenTopic(title,body);
+  if(screen==='blocked')return {eligible:false,reason:'non_game_screen_content'};
+  if(screen==='adaptation'){
+    const rumor=RUMOR.test(title)||/\b(?:reportedly|allegedly|unconfirmed|rumou?r suggests)\b/i.test(body);
+    return {eligible:true,category:CATEGORIES[rumor?14:10],rumor};
+  }
   // A free-to-play launch is a release, not a temporary giveaway.
   const newRelease=has(title,/\b(now available|available now|out now|launch(?:es|ed)?|release(?:d| date)?|announc(?:es|ed|ement))\b/i);
   const freeLaunch=newRelease&&has(combined,/\b(free[- ]to[- ]play|f2p)\b/i)&&!has(combined,/\b(free to keep|giveaway|100% off|claim for free|free for a limited time|free trial|free weekend)\b/i);
@@ -105,7 +136,6 @@ export function assessArticle(article){
   else if(has(combined,/\b(nvidia|amd|radeon|geforce|intel arc|gpu|graphics card|dlss|fsr|frame generation|fps boost)\b/i))c=6;
   else if(has(combined,/\b(record player count|concurrent players|sales record|best[- ]selling|player record|steam charts)\b/i))c=7;
   else if(has(combined,/\b(esports?|tournament|world championship|grand final)\b/i))c=11;
-  else if(has(combined,/\b(movie adaptation|tv adaptation|netflix series|hbo series|live[- ]action adaptation)\b/i))c=10;
   else if(has(combined,/\b(ai npc|generative ai|ai[- ]powered game|artificial intelligence in games)\b/i))c=9;
   else if(has(combined,/\b(release date|launches on|launch date|out now|launches today|available now|now available|released today)\b/i))c=2;
   else if(has(combined,/\b(announc(?:es|ed|ement)?|unveil(?:s|ed)?|reveal(?:s|ed)?|debut trailer|new trailer|gameplay trailer)\b/i))c=3;
