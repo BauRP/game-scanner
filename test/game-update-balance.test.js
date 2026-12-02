@@ -24,6 +24,7 @@ const ordinary=[
  ['Doom sequel release date revealed','Includes improvements over the previous game.'],
  ['New RPG launches on Steam','The developer also updated another game.'],
  ['New game release date update','The launch is delayed.'],
+ ['New game & expansion unveiled','A detailed reveal.'],
  ['New game trailer revealed','Gameplay trailer.'],
  ['NVIDIA GeForce Game Ready driver update released','Official graphics driver.'],
  ['PS5 major system update released','System software update.'],

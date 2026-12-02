@@ -227,13 +227,14 @@ const NEW_GAME_TITLE=/(?:\b(?:new (?:video )?game|new (?:RPG|JRPG|shooter|platfo
 const RELEASE_INFO_UPDATE=/\b(?:update on (?:the )?(?:game.s |its )?(?:release|launch|development)|(?:release|launch) date update|development update|updated release date)\b|обновил[\p{L}]*\s+дат[\p{L}]*\s+выход/iu;
 const URGENT_UPDATE=/\b(?:critical (?:security|vulnerability|bug|exploit|fix)|security (?:breach|vulnerability|patch|fix)|game[- ]?breaking (?:bug|issue|crash|fix)|save[- ](?:file )?(?:corruption|loss)|(?:save|progress) (?:data )?(?:loss|corruption)|(?:major|widespread) outage|servers? down|emergency (?:security |server )?(?:patch|fix)|(?:mass|widespread) crashes)\b|критическ[\p{L}]*\s+(?:уязвимост|ошиб|сбо)|утечк[\p{L}]*\s+данн|потер[\p{L}]*\s+(?:сохранени|прогресс)|массов[\p{L}]*\s+(?:сбо|вылет)|серь[её]зн[\p{L}]*\s+уязвимост/iu;
 const MAJOR_CONTENT=/\b(?:major (?:content )?update|massive update|large expansion|major expansion|story expansion|new campaign|new region|new chapter|free expansion)\b|крупн[\p{L}]*\s+(?:сюжетн[\p{L}]*\s+)?(?:обновлени|дополнени)|сюжетн[\p{L}]*\s+дополнени|нов[\p{L}]*\s+(?:кампани|регион)/iu;
-const TECH_UPDATE=/\b(?:drivers?|firmware|system software|dashboard update|BIOS)\b|драйвер|прошивк|системн[\p{L}]*\s+обновлени/iu;
+const TECH_UPDATE=/\b(?:drivers?|firmware|system (?:software|update)|dashboard update|BIOS)\b|драйвер|прошивк|системн[\p{L}]*\s+обновлени/iu;
 export function gameUpdateKind(article,editorial=assessArticle(article)){
  if(!editorial.eligible||playerBonusPriority(article,editorial)||eventRoundup(article))return 'none';
  const title=String(article?.title||''),lead=String(article?.description||'').split(/(?:[.!?]\s+|\n)/u)[0].slice(0,540);
  if(editorial.category===CATEGORIES[10]||gpuTopic(title,lead)&&TECH_UPDATE.test(title)||consoleTopic(article).kind==='console'&&TECH_UPDATE.test(title))return 'none';
  if(URGENT_UPDATE.test(title)||UPDATE_TITLE.test(title)&&URGENT_UPDATE.test(lead))return editorial.rumor?'routine':'urgent';
  if(RELEASE_INFO_UPDATE.test(title)&&!/\b(?:patch|DLC|expansion|hotfix)\b|патч|дополнени/iu.test(title))return 'none';
+ if(/\bnew (?:video )?game\s*(?:and|&)\s*(?:an? )?(?:expansion|DLC)\b/i.test(title))return 'none';
  if(UPDATE_TITLE.test(title))return MAJOR_CONTENT.test(title+' '+lead)?'major':'routine';
  // A real new-game headline is not an update merely because an excerpt mentions one.
  if(NEW_GAME_TITLE.test(title)&&!UPDATE_TITLE.test(lead))return 'none';
@@ -280,6 +281,7 @@ export function newsPriority(article,editorial=assessArticle(article)){
  const title=String(article?.title||'');
  if(eventRoundup(article)||/\b(?:major outage|security breach|gamebreaking|studio closure|studio shuts|officially cancelled)\b/i.test(title))return 2;
  if(/\b(?:grand theft auto|GTA|resident evil|elden ring|witcher|cyberpunk|half[- ]life|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|hollow knight|baldur.s gate|mass effect|silent hill|death stranding)\b/i.test(title)&&/\b(?:release date|launch date|trailer|gameplay reveal|delayed|announced|major update|launches|released)\b/i.test(title))return 2;
- if(newGameNews(article,editorial)||rareProject(article))return 1;
+ if(rareProject(article))return 1;
+ if(newGameNews(article,editorial))return 0.5;
  return 0;
 }
