@@ -221,6 +221,42 @@ export function assessArticle(article){
   return {eligible:true,category:CATEGORIES[c],rumor,...(freeLaunch?{accessType:'free_to_play'}:{})};
 }
 
+// Distinguish content for an existing game from a new game/release announcement.
+const UPDATE_TITLE=/(?:\b(?:updates?|patch(?:es|ed)?|hotfix(?:es)?|bug fixes|bugfix(?:es)?|patch notes|changelog|DLC|downloadable content|expansions?|add[- ]ons?|content drop|season\s+\d+|new season|season update|battle pass|balance changes|balancing changes|roadmap update|version\s+\d+(?:\.\d+)*|v\d+\.\d+(?:\.\d+)*|quality[- ]of[- ]life improvements?|now supports?|adds? (?:new |more )?(?:maps?|characters?|skins?|modes?|quests?|weapons?|features?|localization|localisation|Russian (?:language|voice))|(?:receives?|gets?) (?:a |an )?(?:new |major |free )?(?:map|mode|character|content))\b|обновлени|патч|хотфикс|исправлени[\p{L}]*\s+(?:ошиб|баг)|дополнени|нов[\p{L}]*\s+сезон|сезон\s+\d+|боев[\p{L}]*\s+пропуск|изменени[\p{L}]*\s+баланс|верси[\p{L}]*\s+\d|добав[\p{L}]*\s+(?:нов[\p{L}]*\s+)?(?:карт|персонаж|режим|скин|оружи|русск[\p{L}]*\s+(?:язык|озвучк)))/iu;
+const NEW_GAME_TITLE=/(?:\b(?:new (?:video )?game|new (?:RPG|JRPG|shooter|platformer|rogueli(?:ke|te)|horror game|survival game|strategy game|adventure game|simulation game)|new IP|new title|standalone (?:game|sequel)|sequel|prequel|remake|remaster(?:ed)?|release date|launch date|launches|launching|releases|released|out now|available now|now available|coming to (?:Steam|PC|Epic Games|GOG)|(?:leaves|exits|graduates from) early access|gameplay (?:trailer|reveal)|game (?:announced|revealed))\b|нов[\p{L}]*\s+(?:видео)?игр|нов[\p{L}]*\s+(?:шутер|ролев[\p{L}]*\s+игр|стратеги)|сиквел|приквел|ремейк|ремастер|дат[\p{L}]*\s+(?:выход|релиз)|(?:выш[еёллаи]|выходит|выход|релиз|анонс)\s+(?:нов[\p{L}]*\s+)?(?:видео)?игр|геймплейн[\p{L}]*\s+трейлер)/iu;
+const RELEASE_INFO_UPDATE=/\b(?:update on (?:the )?(?:game.s |its )?(?:release|launch|development)|(?:release|launch) date update|development update|updated release date)\b|обновил[\p{L}]*\s+дат[\p{L}]*\s+выход/iu;
+const URGENT_UPDATE=/\b(?:critical (?:security|vulnerability|bug|exploit|fix)|security (?:breach|vulnerability|patch|fix)|game[- ]?breaking (?:bug|issue|crash|fix)|save[- ](?:file )?(?:corruption|loss)|(?:save|progress) (?:data )?(?:loss|corruption)|(?:major|widespread) outage|servers? down|emergency (?:security |server )?(?:patch|fix)|(?:mass|widespread) crashes)\b|критическ[\p{L}]*\s+(?:уязвимост|ошиб|сбо)|утечк[\p{L}]*\s+данн|потер[\p{L}]*\s+(?:сохранени|прогресс)|массов[\p{L}]*\s+(?:сбо|вылет)|серь[её]зн[\p{L}]*\s+уязвимост/iu;
+const MAJOR_CONTENT=/\b(?:major (?:content )?update|massive update|large expansion|major expansion|story expansion|new campaign|new region|new chapter|free expansion)\b|крупн[\p{L}]*\s+(?:сюжетн[\p{L}]*\s+)?(?:обновлени|дополнени)|сюжетн[\p{L}]*\s+дополнени|нов[\p{L}]*\s+(?:кампани|регион)/iu;
+const TECH_UPDATE=/\b(?:drivers?|firmware|system (?:software|update)|dashboard update|BIOS)\b|драйвер|прошивк|системн[\p{L}]*\s+обновлени/iu;
+export function gameUpdateKind(article,editorial=assessArticle(article)){
+ if(!editorial.eligible||playerBonusPriority(article,editorial)||eventRoundup(article))return 'none';
+ const title=String(article?.title||''),lead=String(article?.description||'').split(/(?:[.!?]\s+|\n)/u)[0].slice(0,540);
+ if(editorial.category===CATEGORIES[10]||gpuTopic(title,lead)&&TECH_UPDATE.test(title)||consoleTopic(article).kind==='console'&&TECH_UPDATE.test(title))return 'none';
+ if(URGENT_UPDATE.test(title)||UPDATE_TITLE.test(title)&&URGENT_UPDATE.test(lead))return editorial.rumor?'routine':'urgent';
+ if(RELEASE_INFO_UPDATE.test(title)&&!/\b(?:patch|DLC|expansion|hotfix)\b|патч|дополнени/iu.test(title))return 'none';
+ if(/\bnew (?:video )?game\s*(?:and|&)\s*(?:an? )?(?:expansion|DLC)\b/i.test(title))return 'none';
+ if(UPDATE_TITLE.test(title))return MAJOR_CONTENT.test(title+' '+lead)?'major':'routine';
+ // A real new-game headline is not an update merely because an excerpt mentions one.
+ if(NEW_GAME_TITLE.test(title)&&!UPDATE_TITLE.test(lead))return 'none';
+ if(UPDATE_TITLE.test(lead)&&(!NEW_GAME_TITLE.test(title)||/\b(?:update|patch|DLC|expansion)\b.{0,45}\b(?:launches|released|out now|available)\b/i.test(lead)))return MAJOR_CONTENT.test(lead)?'major':'routine';
+ if(editorial.category===CATEGORIES[4]&&!NEW_GAME_TITLE.test(title))return MAJOR_CONTENT.test(title+' '+lead)?'major':'routine';
+ return 'none';
+}
+export function isLimitedGameUpdate(article,editorial=assessArticle(article)){
+ const kind=gameUpdateKind(article,editorial);return kind==='routine'||kind==='major';
+}
+export function newGameNews(article,editorial=assessArticle(article)){
+ return editorial.eligible&&!editorial.rumor&&gameUpdateKind(article,editorial)==='none'&&
+ [CATEGORIES[1],CATEGORIES[2],CATEGORIES[3],CATEGORIES[8]].includes(editorial.category)&&
+ (NEW_GAME_TITLE.test(String(article?.title||''))||RELEASE_INFO_UPDATE.test(String(article?.title||'')));
+}
+// Five limited updates per rolling 20 news posts, never in consecutive news slots.
+export function updateAllowance(history){
+ if(!Array.isArray(history))return false;
+ const recent=history.slice(0,19);
+ return recent.length>=3&&!recent[0]?.update&&recent.filter(x=>x?.update).length+1<=Math.floor((recent.length+1)/4);
+}
+
 // Explicit editorial tiers: genuine bonuses first, important confirmed news next.
 // Rare projects need a concrete gameplay/reveal signal; "indie" alone is insufficient.
 export function eventRoundup(article){
@@ -235,11 +271,17 @@ export function rareProject(article){
  return independent&&event&&specific&&!excluded;
 }
 export function newsPriority(article,editorial=assessArticle(article)){
- if(!editorial.eligible||editorial.rumor)return 0;
+ if(!editorial.eligible)return -2;
  if(playerBonusPriority(article,editorial))return 3;
+ const update=gameUpdateKind(article,editorial);
+ if(update==='urgent')return 2;
+ if(update==='routine')return -1;
+ if(update==='major')return 0;
+ if(editorial.rumor)return 0;
  const title=String(article?.title||'');
  if(eventRoundup(article)||/\b(?:major outage|security breach|gamebreaking|studio closure|studio shuts|officially cancelled)\b/i.test(title))return 2;
  if(/\b(?:grand theft auto|GTA|resident evil|elden ring|witcher|cyberpunk|half[- ]life|final fantasy|monster hunter|call of duty|battlefield|forza|god of war|hollow knight|baldur.s gate|mass effect|silent hill|death stranding)\b/i.test(title)&&/\b(?:release date|launch date|trailer|gameplay reveal|delayed|announced|major update|launches|released)\b/i.test(title))return 2;
  if(rareProject(article))return 1;
+ if(newGameNews(article,editorial))return 0.5;
  return 0;
 }

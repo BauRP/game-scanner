@@ -23,7 +23,9 @@ test('freshness and importance ranking',()=>{
   assert.equal(eligible(a,now,72),true);
   assert.equal(eligible(a,now+100*3600000,72),false);
   assert.equal(eligible(a,now-2*3600000,72),false);
-  assert.match(rankNews([a,{...a,title:'Free game available now'}])[0].title,/Free game/);
+  assert.match(rankNews([a,{...a,title:'Free game available now: Doom free to keep on Steam',description:'Claim the paid game for free.'}])[0].title,/Free game/);
+  // An unverified giveaway cannot outrank a legitimate new game.
+  assert.equal(rankNews([a,{...a,title:'Free game available now'}])[0],a);
 });
 test('validates JSON from AI',()=>{
   assert.equal(parseDraft({response:'{"headline":"Новость","body":"Короткий текст новости."}'}).headline,'Новость');
