@@ -1,3 +1,4 @@
+import {recordMembershipEvent} from './membership.js';
 import {TOPICS,preferenceBonus,digestCaption} from './channel-features.js';
 import {telegramCall} from './telegram.js';
 const POSTS="CREATE TABLE IF NOT EXISTS audience_posts (message_id INTEGER PRIMARY KEY, topic TEXT NOT NULL, mask INTEGER NOT NULL, headline TEXT NOT NULL, priority INTEGER NOT NULL, localization INTEGER NOT NULL, created_at TEXT NOT NULL, reactions INTEGER NOT NULL DEFAULT 0, reaction_date INTEGER NOT NULL DEFAULT 0, reaction_update INTEGER NOT NULL DEFAULT -1)";
@@ -81,6 +82,7 @@ async function privateUpdate(update,env,fetchFn){
 }
 export async function processUpdate(update,env,fetchFn=fetch){
  if(!Number.isSafeInteger(update?.update_id)||!env.DB)return;
+ if(update.chat_member){await recordMembershipEvent(update,env);return;}
  if(update.message){await privateUpdate(update,env,fetchFn);return;}
  if(update.message_reaction_count){
   const r=update.message_reaction_count;
@@ -109,7 +111,7 @@ export async function receiveWebhook(request,env,fetchFn=fetch){
 }
 export async function setupWebhook(env,origin,fetchFn=fetch){
  if(!env.TELEGRAM_BOT_TOKEN||!env.DB||!/^https:\/\/[a-z0-9.-]+$/i.test(origin))return false;
- const r=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/setWebhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:origin+'/telegram-webhook',secret_token:await webhookSecret(env.TELEGRAM_BOT_TOKEN),allowed_updates:['message','message_reaction_count','poll'],max_connections:1,drop_pending_updates:false}),signal:AbortSignal.timeout(12000)});
+ const r=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/setWebhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:origin+'/telegram-webhook',secret_token:await webhookSecret(env.TELEGRAM_BOT_TOKEN),allowed_updates:['message','message_reaction_count','poll',...(env.ADMIN_KEY?['chat_member']:[])],max_connections:1,drop_pending_updates:false}),signal:AbortSignal.timeout(12000)});
  const data=await r.json().catch(()=>null);return r.ok&&data?.ok===true&&data.result===true;
 }
 export async function sendPrivateBatch(env,now,fetchFn=fetch){
