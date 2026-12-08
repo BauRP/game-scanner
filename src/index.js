@@ -1,3 +1,4 @@
+import {membershipPage,membershipReport} from './membership.js';
 import {commissionOnce,commissioningStatus} from './commissioning.js';
 import {photoCandidates} from './photo-selection.js';
 import {readQuality,saveQuality,qualityStatus} from './source-quality.js';
@@ -187,11 +188,18 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(url.pathname==='/telegram-webhook'&&request.method==='POST')return receiveWebhook(request,env);
+    if(url.pathname==='/membership-journal'){
+      const headers={'Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'};
+      if(request.method==='GET')return new Response(membershipPage,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+      if(request.method!=='POST')return new Response('Method Not Allowed',{status:405,headers:{...headers,Allow:'GET, POST'}});
+      if(!await authorizedTool(request,env))return new Response('Unauthorized',{status:401,headers});
+      try{return Response.json(await membershipReport(env),{headers});}catch{return new Response('Unavailable',{status:503,headers});}
+    }
     if(url.pathname==='/telegram-setup'&&request.method==='POST'){
       if(!await authorizedTool(request,env))return new Response('Unauthorized',{status:401});
       try{return Response.json({configured:await setupWebhook(env,url.origin)});}catch{return Response.json({configured:false},{status:503});}
     }
-    if(url.pathname==='/telegram-setup'&&request.method==='GET')return new Response('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Game Scanner — подключение уведомлений</title><h1>Подключение личных уведомлений и реакций</h1><form method="post"><label>Ключ администратора <input name="admin_key" type="password" required autocomplete="off"></label><button>Подключить Telegram</button></form></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+    if(url.pathname==='/telegram-setup'&&request.method==='GET')return new Response('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Game Scanner — подключение уведомлений</title><h1>Подключение личных уведомлений, реакций и журнала подписчиков</h1><p><a href="/membership-journal">Открыть журнал</a></p><form method="post"><label>Ключ администратора <input name="admin_key" type="password" required autocomplete="off"></label><button>Подключить Telegram</button></form></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
     if(request.method==='POST'&&['/ai-preview','/ai-preview-image','/test-message'].includes(url.pathname)&&!await authorizedTool(request,env))return new Response('Unauthorized',{status:401});
     if(url.pathname==='/ai-usage'&&request.method==='GET')return Response.json(await usageStatus(env.DB),{headers:{'Cache-Control':'no-store'}});
     if(url.pathname==='/publication-status'&&request.method==='GET')return Response.json(await cycleHistory(env.DB),{headers:{'Cache-Control':'no-store'}});
