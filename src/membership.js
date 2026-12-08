@@ -1,4 +1,3 @@
-import {telegramCall} from './telegram.js';
 const CREATE="CREATE TABLE IF NOT EXISTS channel_membership_events (update_id INTEGER NOT NULL, event_at INTEGER NOT NULL, display_name TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('joined','left','removed')), PRIMARY KEY(update_id,event_at))";
 const INDEX="CREATE INDEX IF NOT EXISTS idx_channel_membership_time ON channel_membership_events(event_at DESC,update_id DESC)";
 export async function initMembershipJournal(db){await db.prepare(CREATE).run();await db.prepare(INDEX).run();}
@@ -33,8 +32,12 @@ export async function membershipReport(env,fetchFn=fetch){
  const result=await env.DB.prepare("SELECT display_name,action,event_at FROM channel_membership_events ORDER BY event_at DESC,update_id DESC LIMIT 201").all();
  const rows=result.results||[];
  let count=null;try{
-  const n=await telegramCall(env.TELEGRAM_BOT_TOKEN,'getChatMemberCount',{chat_id:env.TELEGRAM_CHAT_ID},fetchFn);
-  if(Number.isSafeInteger(n)&&n>=0)count=n;
+  // Count is an integer, not a Telegram message; leave the delivery validator unchanged.
+  if(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID){
+   const response=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/getChatMemberCount',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID}),signal:AbortSignal.timeout(12000)});
+   const payload=await response.json();
+   if(response.ok&&payload?.ok===true&&Number.isSafeInteger(payload.result)&&payload.result>=0)count=payload.result;
+  }
  }catch{}
  return {subscriber_count:count,events:rows.slice(0,200).map(e=>({name:e.display_name,event:e.action,time:new Date(e.event_at*1000).toISOString()})),more:rows.length>200,note:'Только полученные события после подключения. Это не полный список подписчиков. Одинаковые имена не позволяют однозначно различить людей.'};
 }
