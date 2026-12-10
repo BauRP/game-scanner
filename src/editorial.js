@@ -160,6 +160,30 @@ export function playerBonusPriority(article,editorial=assessArticle(article)){
   return 0;
 }
 
+// Gaming-related entertainment and instructional articles are not gaming news.
+// Match the actual subject, not incidental mentions of a game's music or missions.
+const MUSIC_SUBJECT=/(?:\b(?:sound[- ]?tracks?|OSTs?|original score|musical score|game music|video[- ]?game music|gaming music|music albums?|music tracks?|music playlists?|music concerts?|orchestral concerts?|concert tour|vinyl soundtrack|soundtrack vinyl|music videos?|music releases?|music awards?|music festival|music composer)\b|саунд[\s-]?трек|музыкальн[\p{L}]*\s+(?:альбом|сборник|композици|трек|плейлист|концерт|фестивал|преми)|(?:игров[\p{L}]*|из игр)\s+музык|музык[\p{L}]*\s+(?:из игр|для уютн|для прослушивани)|(?:лучши[\p{L}]*|нов[\p{L}]*|выш[еёллаи]|релиз)\s+(?:игров[\p{L}]*\s+)?(?:музык|песн|альбом))/iu;
+const MUSIC_FOCUS=/(?:\b(?:best|top|listen to|listening to|streaming|playlist|composer|concert|vinyl|album|soundtrack|OST|score)\b|саунд[\s-]?трек|плейлист|альбом|композитор|концерт|музык[\p{L}]*\s+(?:из игр|для прослушивани)|(?:послушать|слушать)\s+музык)/iu;
+const INSTRUCTIONAL=/(?:\b(?:walk[- ]?throughs?|step[- ]by[- ]step|how (?:to|do you|can you|you can)\s+(?:complete|beat|finish|solve|pass|clear|play through|unlock|find|get|obtain|start|win|defeat|escape|reach|enter|use|do|take down|survive|recruit|catch|build|farm|level|upgrade|earn|open|access|collect|locate|track|make|craft|activate|rescue|steal|kill|deliver|fix|perform|achieve|progress|succeed|navigate|conquer|explore|skip|choose)|(?:missions?|quests?|puzzles?|boss(?:es)?|levels?|challenges?|objectives?|collectibles?|achievements?|trophies?|gameplay|beginner.s?|starter|strategy|completion|leveling|build|crafting|loot|weapon|character)\s+(?:guide|guides|solution|solutions|tips|tricks)|(?:guide|guides) (?:to|for|on) (?:completing|beating|finishing|solving|clearing|unlocking|finding|defeating|getting|passing|the (?:mission|quest|boss|puzzle|level|challenge))|all (?:collectible|chest|item|quest|mission|map|weapon|treasure) locations|(?:tips|tricks) (?:for|to) (?:playing|beating|completing|winning|surviving))\b|прохождени[\p{L}]*\s+(?:игр|мисси|задани|квест|уровн)|(?:как|где)\s+(?:пройти|проходить|прохождени|выполнить|завершить|решить|решать|победить|одолеть|убить|найти|получить|открыть|разблокировать|добыть|начать|выиграть|собрать|добраться|попасть|прокачать|поймать|создать|скрафтить|активировать|взять|спасти|сбежать|обыграть|фармить|заработать|доставить)|(?:гайд|руководство|инструкци[\p{L}]*|совет[\p{L}]*|решени[\p{L}]*)\s+(?:по\s+)?(?:прохождени|выполнени|решени|мисси|задани|квест|уровн|босс|головолом|игр|прокачк|новичк)|(?:мисси[\p{L}]*|задани[\p{L}]*|квест[\p{L}]*|головоломк[\p{L}]*|босс[\p{L}]*)\s*[:—-]?\s*(?:гайд|прохождени|решени|инструкци|совет))/iu;
+const MUSIC_EXPLICIT=/(?:\b(?:sound[- ]?tracks?|OSTs?|game music|video[- ]?game music|music (?:albums?|playlists?|concerts?)|concert tour)\b|саунд[\s-]?трек|игров[\p{L}]*\s+музык|музыкальн[\p{L}]*\s+(?:альбом|плейлист|концерт))/iu;
+const OTHER_MUSIC=/(?:\b(?:music|songs?|albums?|concerts?|playlists?|singers?|musicians?|rappers?|bands?)\b|музык|песн|альбом|концерт|певец|певиц|музыкант|рэпер|плейлист)/iu;
+const OTHER_MUSIC_EVENT=/(?:\b(?:album|song|single|concert|playlist|tour|music)\s+(?:release|launch|announced|out now|available|chart|festival|award)|\b(?:releases?|announces?|drops?|shares?|listen to|stream|best|top)\s+(?:a |an |the |new |best |top |\d+ ){0,4}(?:music|songs?|albums?|singles?|concerts?|playlists?)\b|(?:выш[еёллаи]|выпуст[\p{L}]*|представ[\p{L}]*|анонс[\p{L}]*|релиз|подборк[\p{L}]*|лучши[\p{L}]*)\s+(?:нов[\p{L}]*\s+)?(?:музык|песн|альбом|концерт|плейлист))/iu;
+const REAL_GAME_HEADLINE=/(?:\b(?:new (?:video )?game|gameplay (?:trailer|reveal)|game (?:release|launch|announced|revealed)|release date|launch date|(?:launches|releases|out now|coming) (?:on|to|for) (?:Steam|PC|Xbox|PS[45]|PlayStation)|game update|patch notes|new missions?|new quests?)\b|(?:релиз|анонс|выход)\s+(?:нов[\p{L}]*\s+)?(?:видео)?игр|(?:нов[\p{L}]*\s+(?:видео)?игр|геймплейн[\p{L}]*\s+трейлер|дат[\p{L}]*\s+выход|нов[\p{L}]*\s+(?:мисси|задани|квест)))/iu;
+export function excludedContent(title,description='',url=''){
+ const t=String(title||'').replace(/[\u2010-\u2015]/g,'-');
+ const d=String(description||'').replace(/[\u2010-\u2015]/g,'-');
+ const lead=d.split(/(?:[.!?]\s+|\n)/u).slice(0,2).join(' ').slice(0,900);
+ let slug='';try{slug=decodeURIComponent(new URL(url).pathname).replace(/[-_/]+/g,' ');}catch{}
+ // Any soundtrack-centered headline is excluded, including game soundtracks.
+ if(MUSIC_EXPLICIT.test(t)||MUSIC_SUBJECT.test(t)||OTHER_MUSIC_EVENT.test(t))return 'music_content';
+ if(INSTRUCTIONAL.test(t)||INSTRUCTIONAL.test(slug))return 'gameplay_guide';
+ if(!REAL_GAME_HEADLINE.test(t)){
+  if(MUSIC_SUBJECT.test(lead)||MUSIC_FOCUS.test(lead)&&OTHER_MUSIC.test(t)||OTHER_MUSIC_EVENT.test(lead)||MUSIC_EXPLICIT.test(slug))return 'music_content';
+  if(INSTRUCTIONAL.test(lead))return 'gameplay_guide';
+ }
+ return null;
+}
+
 export function assessArticle(article){
   const title=String(article?.title||'');
   const body=String(article?.description||'');
@@ -168,6 +192,8 @@ export function assessArticle(article){
   if(has(title,/\b(sponsored|advertorial|opinion|rumor roundup|roundup of deals|best cheap games)\b/i))return {eligible:false,reason:'promotional_or_opinion'};
   // Ordinary merchandise announcements are shop ads, not game releases or gaming hardware.
   if(/\b(?:merch(?:andise)?|plush(?:ies)?|figurines?|collectible(?:s)?|apparel)\b/i.test(title)&&/\b(?:pre[- ]?order|available|shop|store|sale|buy|shipping)\b/i.test(title)&&!/\b(?:gameplay|game update|expansion|game release|new game|trailer)\b/i.test(title))return {eligible:false,reason:'merchandise_promotion'};
+  const excluded=excludedContent(title,body,article.url);
+  if(excluded)return {eligible:false,reason:excluded};
   if(offTopicProduct(title,body))return {eligible:false,reason:'non_gpu_product'};
   if(offTopicTechnology(title,body,article.source))return {eligible:false,reason:'non_game_technology'};
   const screen=screenTopic(title,body);
