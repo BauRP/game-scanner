@@ -1,4 +1,4 @@
-import {consoleTopic,consoleAllowance,isLimitedGameUpdate,updateAllowance} from './editorial.js';
+import {consoleTopic,consoleAllowance,isLimitedGameUpdate,updateAllowance,isGtaSix,gtaAllowance} from './editorial.js';
 export async function initialize(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS posts (url TEXT PRIMARY KEY, day_key TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, telegram_message_id INTEGER)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_posts_day_status ON posts(day_key,status)").run();
@@ -147,6 +147,23 @@ export async function recordGameUpdateAttempt(db,item,now){
  try{
   await db.prepare(UPDATE_TABLE).run();
   const r=await db.prepare("INSERT OR IGNORE INTO game_update_attempts(url,created_at) VALUES (?,?)").bind(item.url,new Date(now).toISOString()).run();
+  return Number(r?.meta?.changes||0)===1;
+ }catch{return false;}
+}
+
+const GTA_TABLE="CREATE TABLE IF NOT EXISTS gta_six_attempts (url TEXT PRIMARY KEY, created_at TEXT NOT NULL)";
+export async function gtaBudget(db){
+ try{
+  await db.prepare(GTA_TABLE).run();
+  const rows=await db.prepare("SELECT p.url,p.title,CASE WHEN g.url IS NULL THEN 0 ELSE 1 END AS marked FROM posts p LEFT JOIN gta_six_attempts g ON g.url=p.url WHERE (p.status='sent' OR g.url IS NOT NULL) AND p.url NOT LIKE 'game-scanner:%' ORDER BY p.created_at DESC,p.url DESC LIMIT 19").all();
+  if(!Array.isArray(rows?.results))return false;
+  return gtaAllowance(rows.results.map(x=>({gta:Number(x.marked)===1||isGtaSix(x)})));
+ }catch{return false;}
+}
+export async function recordGtaAttempt(db,item,now){
+ try{
+  await db.prepare(GTA_TABLE).run();
+  const r=await db.prepare("INSERT OR IGNORE INTO gta_six_attempts(url,created_at) VALUES (?,?)").bind(item.url,new Date(now).toISOString()).run();
   return Number(r?.meta?.changes||0)===1;
  }catch{return false;}
 }

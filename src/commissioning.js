@@ -1,5 +1,5 @@
 import {fetchNews} from './news.js';
-import {assessArticle,playerBonusPriority,consoleTopic,isLimitedGameUpdate} from './editorial.js';
+import {assessArticle,playerBonusPriority,consoleTopic,isLimitedGameUpdate,isGtaSix} from './editorial.js';
 import {writePost,BACKUP_MODEL,PRIMARY_MODEL,modelError} from './ai.js';
 import {findArticleImage} from './images.js';
 import {enrichArticle} from './news.js';
@@ -62,7 +62,7 @@ export async function commissionOnce(env,deps={}){
     await initialize(db);
     const {articles}=await (deps.fetchNews||fetchNews)(fetchFn,now,72);
     // The one-time original-photo commissioning test must use ordinary news only.
-    const candidates=articles.filter(a=>{const editorial=assessArticle(a);return editorial.eligible&&!playerBonusPriority(a,editorial)&&consoleTopic(a).kind!=='console'&&!isLimitedGameUpdate(a,editorial);});
+    const candidates=articles.filter(a=>{const editorial=assessArticle(a);return editorial.eligible&&!playerBonusPriority(a,editorial)&&consoleTopic(a).kind!=='console'&&!isLimitedGameUpdate(a,editorial)&&!isGtaSix(a);});
     let checked=0,lookups=0,requests=0;
     const boundedFetch=(...args)=>{if(requests>=10)throw Error('Photo search budget reached');requests++;return fetchFn(...args);};
     let picked;

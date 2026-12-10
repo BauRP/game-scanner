@@ -169,6 +169,25 @@ const MUSIC_EXPLICIT=/(?:\b(?:sound[- ]?tracks?|OSTs?|game music|video[- ]?game 
 const OTHER_MUSIC=/(?:\b(?:music|songs?|albums?|concerts?|playlists?|singers?|musicians?|rappers?|bands?)\b|музык|песн|альбом|концерт|певец|певиц|музыкант|рэпер|плейлист)/iu;
 const OTHER_MUSIC_EVENT=/(?:\b(?:album|song|single|concert|playlist|tour|music)\s+(?:release|launch|announced|out now|available|chart|festival|award)|\b(?:releases?|announces?|drops?|shares?|listen to|stream|best|top)\s+(?:a |an |the |new |best |top |\d+ ){0,4}(?:music|songs?|albums?|singles?|concerts?|playlists?)\b|(?:выш[еёллаи]|выпуст[\p{L}]*|представ[\p{L}]*|анонс[\p{L}]*|релиз|подборк[\p{L}]*|лучши[\p{L}]*)\s+(?:нов[\p{L}]*\s+)?(?:музык|песн|альбом|концерт|плейлист))/iu;
 const REAL_GAME_HEADLINE=/(?:\b(?:new (?:video )?game|gameplay (?:trailer|reveal)|game (?:release|launch|announced|revealed)|release date|launch date|(?:launches|releases|out now|coming) (?:on|to|for) (?:Steam|PC|Xbox|PS[45]|PlayStation)|game update|patch notes|new missions?|new quests?)\b|(?:релиз|анонс|выход)\s+(?:нов[\p{L}]*\s+)?(?:видео)?игр|(?:нов[\p{L}]*\s+(?:видео)?игр|геймплейн[\p{L}]*\s+трейлер|дат[\p{L}]*\s+выход|нов[\p{L}]*\s+(?:мисси|задани|квест)))/iu;
+// Plot interpretation and player decisions are not news events.
+const STORY_ANALYSIS=/(?:\b(?:ending(?:s)? explained|(?:plot|story|lore|character|relationship|romance|ending|narrative) (?:analysis|breakdown|theory|theories|explained|explanation|guide|speculation)|(?:best|secret|true|alternate|alternative|good|bad|hidden) endings?|(?:all|every) endings?|(?:how|whether|will|do|can|should) (?:[\w'’-]+\s+){0,9}(?:stay together|end up together|break up|fall in love|choose between|survive the ending)|(?:what happens|what will happen) (?:if|when|to)|(?:romance|relationship|dialogue|dialog) (?:choices?|options?|outcomes?)|(?:story|plot|ending) (?:choices?|outcomes?)|(?:choose|save|kill|betray|romance) (?:or |between )?[\w'’-]+ (?:or|vs\.?) [\w'’-]+)\b|(?:разбор|анализ|объяснени[\p{L}]*|теори[\p{L}]*|обсуждени[\p{L}]*|интерпретаци[\p{L}]*)\s+(?:сюжет|концов|финал|отношени|роман|персонаж|лора)|(?:сюжет|концовк[\p{L}]*|финал[\p{L}]*|отношени[\p{L}]*|роман[\p{L}]*)\s*[:—-]?\s*(?:разбор|анализ|объясн|теори|вариант|выбор)|(?:останутс[яь]|останутся ли|будут ли|будут)\s+(?:[\p{L}\p{N}]+\s+){0,6}вместе|(?:расстанутс[яь]|расстанутся ли|сойдутся ли|поженятся ли)|(?:как|можно ли)\s+(?:сохранить|развить|начать|завести|разорвать|улучшить)\s+(?:роман|отношени)|(?:что будет|что произойд[её]т)\s+если|(?:хорош[\p{L}]*|плох[\p{L}]*|секретн[\p{L}]*|лучш[\p{L}]*|альтернативн[\p{L}]*|истинн[\p{L}]*|все)\s+концовк|(?:романтическ[\p{L}]*|сюжетн[\p{L}]*|диалогов[\p{L}]*)\s+выбор)/iu;
+const RELATIONSHIP_FOCUS=/(?:\b(?:relationship between|relationship of|romance between|romantic relationship|love story|love triangle|relationship dynamics|relationship arc|relationship system|relationship mechanics|romance options|relationship choices|relationship is (?:an? )?(?:unique|exclusive|central|important) (?:part|element|feature))\b|отношени[\p{L}]*\s+(?:между|джейсон[\p{L}]*|люси[\p{L}]*|геро[\p{L}]*|персонаж[\p{L}]*)|(?:роман|любовн[\p{L}]*\s+лини[\p{L}]*)\s+(?:между|джейсон[\p{L}]*|люси[\p{L}]*)|отношени[\p{L}]*.{0,80}(?:элемент[\p{L}]*|част[\p{L}]*|особенност[\p{L}]*)\s+сюжет)/iu;
+const GTA_SIX=/(?:\b(?:GTA|Grand Theft Auto)[\s:_-]*(?:VI|6|six)(?![\p{L}\p{N}])|(?:ГТА|гранд\s+тефт\s+авто)[\s:_-]*(?:VI|6|шесть)(?![\p{L}\p{N}]))/iu;
+const GTA_EVENT=/(?:\b(?:release date|launch date|official (?:trailer|gameplay|announcement)|gameplay (?:trailer|reveal)|(?:first|second|third|new) trailer|launches|released today|out now|delay(?:ed|s)?|postpon(?:ed|es)|cancel(?:led|ed)|PC version|PC release|system requirements|pre[- ]orders?|pricing|price|major outage|security breach|major update|(?:announces?|confirms?|reveals?)\s+(?:the |a |its )?(?:release|launch|gameplay|trailer|PC version|delay))\b|дат[\p{L}]*\s+(?:выход|релиз)|(?:официальн[\p{L}]*|нов[\p{L}]*|перв[\p{L}]*|втор[\p{L}]*|трет[\p{L}]*)\s+трейлер|геймплейн[\p{L}]*\s+трейлер|(?:перенос|перенес|перенёс|отмен|выш[еёллаи]|релиз|предзаказ|системн[\p{L}]*\s+требовани|цен[аыуе]|крупн[\p{L}]*\s+обновлени)|верси[\p{L}]*\s+(?:для\s+)?ПК)/iu;
+function newsSlug(url){try{return decodeURIComponent(new URL(url).pathname).replace(/[-_/]+/g,' ');}catch{return '';}}
+export function isGtaSix(article){
+ const title=String(article?.title||''),lead=String(article?.description||'').slice(0,540);
+ if(GTA_SIX.test(title+' '+newsSlug(article?.url)))return true;
+ // A different game compared to GTA VI is not itself GTA VI news.
+ if(/\b(?:like|unlike|inspired by|compared to|before|rival|competitor|instead of)\s+(?:GTA|Grand Theft Auto)\b/i.test(lead))return false;
+ return GTA_SIX.test(lead)&&!REAL_GAME_HEADLINE.test(title);
+}
+export function gtaAllowance(history){
+ if(!Array.isArray(history))return false;
+ const recent=history.slice(0,19);
+ return recent.length>=9&&!recent[0]?.gta&&recent.filter(x=>x?.gta).length+1<=Math.floor((recent.length+1)/10);
+}
+
 export function excludedContent(title,description='',url=''){
  const t=String(title||'').replace(/[\u2010-\u2015]/g,'-');
  const d=String(description||'').replace(/[\u2010-\u2015]/g,'-');
@@ -177,9 +196,11 @@ export function excludedContent(title,description='',url=''){
  // Any soundtrack-centered headline is excluded, including game soundtracks.
  if(MUSIC_EXPLICIT.test(t)||MUSIC_SUBJECT.test(t)||OTHER_MUSIC_EVENT.test(t))return 'music_content';
  if(INSTRUCTIONAL.test(t)||INSTRUCTIONAL.test(slug))return 'gameplay_guide';
+ if(STORY_ANALYSIS.test(t)||STORY_ANALYSIS.test(slug)||RELATIONSHIP_FOCUS.test(t))return 'story_analysis';
  if(!REAL_GAME_HEADLINE.test(t)){
   if(MUSIC_SUBJECT.test(lead)||MUSIC_FOCUS.test(lead)&&OTHER_MUSIC.test(t)||OTHER_MUSIC_EVENT.test(lead)||MUSIC_EXPLICIT.test(slug))return 'music_content';
   if(INSTRUCTIONAL.test(lead))return 'gameplay_guide';
+  if(STORY_ANALYSIS.test(lead)||RELATIONSHIP_FOCUS.test(lead))return 'story_analysis';
  }
  return null;
 }
@@ -194,6 +215,7 @@ export function assessArticle(article){
   if(/\b(?:merch(?:andise)?|plush(?:ies)?|figurines?|collectible(?:s)?|apparel)\b/i.test(title)&&/\b(?:pre[- ]?order|available|shop|store|sale|buy|shipping)\b/i.test(title)&&!/\b(?:gameplay|game update|expansion|game release|new game|trailer)\b/i.test(title))return {eligible:false,reason:'merchandise_promotion'};
   const excluded=excludedContent(title,body,article.url);
   if(excluded)return {eligible:false,reason:excluded};
+  if(isGtaSix(article)&&!GTA_EVENT.test(title)&&!GTA_EVENT.test(newsSlug(article.url))&&!/\b(?:free to keep|free weekend|open beta|free demo|free play days)\b/i.test(title))return {eligible:false,reason:'minor_gta_news'};
   if(offTopicProduct(title,body))return {eligible:false,reason:'non_gpu_product'};
   if(offTopicTechnology(title,body,article.source))return {eligible:false,reason:'non_game_technology'};
   const screen=screenTopic(title,body);

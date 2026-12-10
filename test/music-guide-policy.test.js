@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assessArticle,excludedContent} from '../src/editorial.js';
+import {assessArticle,excludedContent,isGtaSix,gtaAllowance} from '../src/editorial.js';
 import {verifyDraft,writePost,EditorialSkip} from '../src/ai.js';
 import {composePost,publishPost,sendPublisherPhoto} from '../src/telegram.js';
 import {photoCandidates} from '../src/photo-selection.js';
@@ -60,4 +60,31 @@ test('both models and Telegram reject music and guides in source and draft',asyn
  let calls=0;
  await assert.rejects(writePost(story(bad[0][0]),{AI:{run:async(_model,options)=>{calls++;assert.match(options.messages[0].content,/Запрещены новости о музыке, саундтреках/);return {publish:true,...safe};}}}),EditorialSkip);
  assert.equal(calls,2);
+});
+
+test('story choices, endings and character relationships are excluded in every game',()=>{
+ for(const title of ['Will Jason and Lucia stay together in GTA 6?','GTA VI: Jason and Lucia relationship explained','GTA 6 relationship between Jason and Lucia','Останутся ли Джейсон и Люсия вместе в GTA 6','Отношения Джейсона и Люсии считаются исключительным элементом сюжета','Elden Ring ending explained','Разбор сюжета Ведьмака','Лучшая концовка игры Doom','Что будет если предать персонажа в игре'])assert.equal(assessArticle(story(title)).reason,'story_analysis',title);
+ assert.equal(assessArticle(story('GTA 6 details','The relationship between Jason and Lucia is an exclusive element of the plot.')).reason,'story_analysis');
+ const ok=story('New game trailer revealed'),bad={headline:'Останутся ли Джейсон и Люсия вместе',body:'Разбор отношений персонажей.'};
+ assert.throws(()=>verifyDraft(bad,ok),/story_analysis/);
+ assert.throws(()=>composePost(bad,ok),/story_analysis/);
+});
+test('GTA VI meaningful events remain eligible; minor details and repetitive coverage do not',()=>{
+ for(const title of ['GTA VI release date announced','Grand Theft Auto 6 delayed','GTA 6 new trailer revealed','GTA VI PC version confirmed'])assert.equal(assessArticle(story(title)).eligible,true,title);
+ assert.equal(assessArticle(story('GTA 6 fans notice tiny detail')).reason,'minor_gta_news');
+ assert.equal(isGtaSix(story('Grand Theft Auto VI release date announced')),true);
+ assert.equal(isGtaSix(story('New GTA 5 update')),false);
+ const rows=[];for(let j=0;j<200;j++){rows.push({gta:gtaAllowance(rows.slice(-19).reverse())});assert.ok(rows.slice(-20).filter(x=>x.gta).length<=Math.floor(Math.min(20,rows.length)/10));}
+ assert.equal(gtaAllowance(null),false);
+ assert.equal(gtaAllowance([{gta:true},...Array.from({length:18},()=>({gta:false}))]),false);
+});
+test('GTA cap reads ledger and fails closed; attempts are recorded before publication',async()=>{
+ const {gtaBudget,recordGtaAttempt}=await import('../src/storage.js');
+ const rows=Array.from({length:19},(_,j)=>({title:j===0?'GTA VI release date announced':'New game trailer',url:'https://news.invalid/'+j,marked:0}));let writes=0;
+ const db={prepare(sql){return {run:async()=>({}),all:async()=>({results:rows}),bind(){return {run:async()=>({meta:{changes:++writes===1?1:0}})};}};}};
+ assert.equal(await gtaBudget(db),false);rows[0].title='New game trailer';assert.equal(await gtaBudget(db),true);
+ rows[3].marked=1;rows[7].marked=1;assert.equal(await gtaBudget(db),false);
+ assert.equal(await recordGtaAttempt(db,story('GTA VI release date announced'),Date.now()),true);
+ assert.equal(await recordGtaAttempt(db,story('GTA VI release date announced'),Date.now()),false);
+ assert.equal(await gtaBudget({prepare(){throw Error('offline');}}),false);
 });
