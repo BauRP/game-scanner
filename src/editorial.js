@@ -160,6 +160,61 @@ export function playerBonusPriority(article,editorial=assessArticle(article)){
   return 0;
 }
 
+// Gaming-related entertainment and instructional articles are not gaming news.
+// Match the actual subject, not incidental mentions of a game's music or missions.
+const MUSIC_SUBJECT=/(?:\b(?:sound[- ]?tracks?|OSTs?|original score|musical score|game music|video[- ]?game music|gaming music|music albums?|music tracks?|music playlists?|music concerts?|orchestral concerts?|concert tour|vinyl soundtrack|soundtrack vinyl|music videos?|music releases?|music awards?|music festival|music composer)\b|саунд[\s-]?трек|музыкальн[\p{L}]*\s+(?:альбом|сборник|композици|трек|плейлист|концерт|фестивал|преми)|(?:игров[\p{L}]*|из игр)\s+музык|музык[\p{L}]*\s+(?:из игр|для уютн|для прослушивани)|(?:лучши[\p{L}]*|нов[\p{L}]*|выш[еёллаи]|релиз)\s+(?:игров[\p{L}]*\s+)?(?:музык|песн|альбом))/iu;
+const MUSIC_FOCUS=/(?:\b(?:best|top|listen to|listening to|streaming|playlist|composer|concert|vinyl|album|soundtrack|OST|score)\b|саунд[\s-]?трек|плейлист|альбом|композитор|концерт|музык[\p{L}]*\s+(?:из игр|для прослушивани)|(?:послушать|слушать)\s+музык)/iu;
+const INSTRUCTIONAL=/(?:\b(?:walk[- ]?throughs?|step[- ]by[- ]step|how (?:to|do you|can you|you can)\s+(?:complete|beat|finish|solve|pass|clear|play through|unlock|find|get|obtain|start|win|defeat|escape|reach|enter|use|do|take down|survive|recruit|catch|build|farm|level|upgrade|earn|open|access|collect|locate|track|make|craft|activate|rescue|steal|kill|deliver|fix|perform|achieve|progress|succeed|navigate|conquer|explore|skip|choose)|(?:missions?|quests?|puzzles?|boss(?:es)?|levels?|challenges?|objectives?|collectibles?|achievements?|trophies?|gameplay|beginner.s?|starter|strategy|completion|leveling|build|crafting|loot|weapon|character)\s+(?:guide|guides|solution|solutions|tips|tricks)|(?:guide|guides) (?:to|for|on) (?:completing|beating|finishing|solving|clearing|unlocking|finding|defeating|getting|passing|the (?:mission|quest|boss|puzzle|level|challenge))|all (?:collectible|chest|item|quest|mission|map|weapon|treasure) locations|(?:tips|tricks) (?:for|to) (?:playing|beating|completing|winning|surviving))\b|прохождени[\p{L}]*\s+(?:игр|мисси|задани|квест|уровн)|(?:как|где)\s+(?:пройти|проходить|прохождени|выполнить|завершить|решить|решать|победить|одолеть|убить|найти|получить|открыть|разблокировать|добыть|начать|выиграть|собрать|добраться|попасть|прокачать|поймать|создать|скрафтить|активировать|взять|спасти|сбежать|обыграть|фармить|заработать|доставить)|(?:гайд|руководство|инструкци[\p{L}]*|совет[\p{L}]*|решени[\p{L}]*)\s+(?:по\s+)?(?:прохождени|выполнени|решени|мисси|задани|квест|уровн|босс|головолом|игр|прокачк|новичк)|(?:мисси[\p{L}]*|задани[\p{L}]*|квест[\p{L}]*|головоломк[\p{L}]*|босс[\p{L}]*)\s*[:—-]?\s*(?:гайд|прохождени|решени|инструкци|совет))/iu;
+const MUSIC_EXPLICIT=/(?:\b(?:sound[- ]?tracks?|OSTs?|game music|video[- ]?game music|music (?:albums?|playlists?|concerts?)|concert tour)\b|саунд[\s-]?трек|игров[\p{L}]*\s+музык|музыкальн[\p{L}]*\s+(?:альбом|плейлист|концерт))/iu;
+const OTHER_MUSIC=/(?:\b(?:music|songs?|albums?|concerts?|playlists?|singers?|musicians?|rappers?|bands?)\b|музык|песн|альбом|концерт|певец|певиц|музыкант|рэпер|плейлист)/iu;
+const OTHER_MUSIC_EVENT=/(?:\b(?:album|song|single|concert|playlist|tour|music)\s+(?:release|launch|announced|out now|available|chart|festival|award)|\b(?:releases?|announces?|drops?|shares?|listen to|stream|best|top)\s+(?:a |an |the |new |best |top |\d+ ){0,4}(?:music|songs?|albums?|singles?|concerts?|playlists?)\b|(?:выш[еёллаи]|выпуст[\p{L}]*|представ[\p{L}]*|анонс[\p{L}]*|релиз|подборк[\p{L}]*|лучши[\p{L}]*)\s+(?:нов[\p{L}]*\s+)?(?:музык|песн|альбом|концерт|плейлист))/iu;
+const REAL_GAME_HEADLINE=/(?:\b(?:new (?:video )?game|gameplay (?:trailer|reveal)|game (?:release|launch|announced|revealed)|release date|launch date|(?:launches|releases|out now|coming) (?:on|to|for) (?:Steam|PC|Xbox|PS[45]|PlayStation)|game update|patch notes|new missions?|new quests?)\b|(?:релиз|анонс|выход)\s+(?:нов[\p{L}]*\s+)?(?:видео)?игр|(?:нов[\p{L}]*\s+(?:видео)?игр|геймплейн[\p{L}]*\s+трейлер|дат[\p{L}]*\s+выход|нов[\p{L}]*\s+(?:мисси|задани|квест)))/iu;
+// Personal gameplay footage, exploration and small modding experiments are not news.
+const CREATOR_ACTOR=/(?:\b(?:modders?|modding fan|YouTubers?|streamers?|bloggers?|content creators?|TikTokers?|influencers?|speedrunners?|player|fan|reddit user|gamer)\b|моддер|блогер|ютубер|стример|тиктокер|инфлюенсер|спидраннер|(?:один\s+игрок|отдельный\s+игрок|игрок(?=\s+(?:наш[её]л|обнаруж|прош[её]л|смог|опубликовал|показал|заметил|исследу)))|фанат|пользовател[\p{L}]*\s+(?:reddit|реддит))/iu;
+const CREATOR_ACTION=/(?:\b(?:sneaks? into|sneaked into|infiltrates?|infiltrated|gets? inside|got inside|breaks? into|broke into|access(?:es|ed)?|explor(?:es?|ed|ing|ation)|load(?:s|ed|ing)? (?:a |the |an )?(?:hidden |unused |secret )?map|finds?|found|discovers?|discovered|notices?|noticed|uncovers?|uncovered|shows? off|showcased? (?:his|her|their|a personal)|plays? through|played through|beats?|beat|completes?|completed|recreates?|recreated|posts?|posted|uploads?|uploaded|shares?|shared|publishes?|published|releases? (?:his|her|their|a new|two|three) videos?|streams?|streamed|tests?|tested|experiments? with|modded|modifies?|modified|manages? to|managed to|uses? (?:a |an |the )?mod to|glitches? into|glitched into|sets? (?:a |the )?(?:speedrun|speedrunning)|speedrun(?:s|ning)?)\b|проник|пробрал|исследу|изуча|изучи|загрузил|загрузи|наш[её]л|обнаруж|заметил|показал|показыва|выложил|опубликовал|записал|снял|поделил|прош[её]л|победил|выполнил|попал|воссоздал|поэкспериментир|протестировал|смог|побил\s+рекорд)/iu;
+const PERSONAL_FOOTAGE=/(?:\b(?:reaction videos?|reaction to|trailer reaction|let.s play|lets play|playthrough|personal gameplay|fan footage|fan videos?|stream highlights|stream clips?|gameplay clips?|speedrun videos?|watch (?:a |this |the )?(?:player|fan|modder|streamer|YouTuber))\b|реакци[\p{L}]*\s+на\s+трейлер|летспле|летс\s*плей|нарезк[\p{L}]*\s+стрим|ролик[\p{L}]*\s+(?:блогер|стример|моддер)|запис[\p{L}]*\s+прохождени)/iu;
+function creatorAnecdote(text){
+ return PERSONAL_FOOTAGE.test(text)||CREATOR_ACTOR.test(text)&&CREATOR_ACTION.test(text);
+}
+
+// Plot interpretation and player decisions are not news events.
+const STORY_ANALYSIS=/(?:\b(?:ending(?:s)? explained|(?:plot|story|lore|character|relationship|romance|ending|narrative) (?:analysis|breakdown|theory|theories|explained|explanation|guide|speculation)|(?:best|secret|true|alternate|alternative|good|bad|hidden) endings?|(?:all|every) endings?|(?:how|whether|will|do|can|should) (?:[\w'’-]+\s+){0,9}(?:stay together|end up together|break up|fall in love|choose between|survive the ending)|(?:what happens|what will happen) (?:if|when|to)|(?:romance|relationship|dialogue|dialog) (?:choices?|options?|outcomes?)|(?:story|plot|ending) (?:choices?|outcomes?)|(?:choose|save|kill|betray|romance) (?:or |between )?[\w'’-]+ (?:or|vs\.?) [\w'’-]+)\b|(?:разбор|анализ|объяснени[\p{L}]*|теори[\p{L}]*|обсуждени[\p{L}]*|интерпретаци[\p{L}]*)\s+(?:сюжет|концов|финал|отношени|роман|персонаж|лора)|(?:сюжет|концовк[\p{L}]*|финал[\p{L}]*|отношени[\p{L}]*|роман[\p{L}]*)\s*[:—-]?\s*(?:разбор|анализ|объясн|теори|вариант|выбор)|(?:останутс[яь]|останутся ли|будут ли|будут)\s+(?:[\p{L}\p{N}]+\s+){0,6}вместе|(?:расстанутс[яь]|расстанутся ли|сойдутся ли|поженятся ли)|(?:как|можно ли)\s+(?:сохранить|развить|начать|завести|разорвать|улучшить)\s+(?:роман|отношени)|(?:что будет|что произойд[её]т)\s+если|(?:хорош[\p{L}]*|плох[\p{L}]*|секретн[\p{L}]*|лучш[\p{L}]*|альтернативн[\p{L}]*|истинн[\p{L}]*|все)\s+концовк|(?:романтическ[\p{L}]*|сюжетн[\p{L}]*|диалогов[\p{L}]*)\s+выбор)/iu;
+const RELATIONSHIP_FOCUS=/(?:\b(?:relationship between|relationship of|romance between|romantic relationship|love story|love triangle|relationship dynamics|relationship arc|relationship system|relationship mechanics|romance options|relationship choices|relationship is (?:an? )?(?:unique|exclusive|central|important) (?:part|element|feature))\b|отношени[\p{L}]*\s+(?:между|джейсон[\p{L}]*|люси[\p{L}]*|геро[\p{L}]*|персонаж[\p{L}]*)|(?:роман|любовн[\p{L}]*\s+лини[\p{L}]*)\s+(?:между|джейсон[\p{L}]*|люси[\p{L}]*)|отношени[\p{L}]*.{0,80}(?:элемент[\p{L}]*|част[\p{L}]*|особенност[\p{L}]*)\s+сюжет)/iu;
+const GTA_SIX=/(?:\b(?:GTA|Grand Theft Auto)[\s:_-]*(?:VI|6|six)(?![\p{L}\p{N}])|(?:ГТА|гранд\s+тефт\s+авто)[\s:_-]*(?:VI|6|шесть)(?![\p{L}\p{N}]))/iu;
+const GTA_EVENT=/(?:\b(?:release date|launch date|official (?:trailer|gameplay|announcement)|gameplay (?:trailer|reveal)|(?:first|second|third|new) trailer|launches|released today|out now|delay(?:ed|s)?|postpon(?:ed|es)|cancel(?:led|ed)|PC version|PC release|system requirements|pre[- ]orders?|pricing|price|major outage|security breach|major update|(?:announces?|confirms?|reveals?)\s+(?:the |a |its )?(?:release|launch|gameplay|trailer|PC version|delay))\b|дат[\p{L}]*\s+(?:выход|релиз)|(?:официальн[\p{L}]*|нов[\p{L}]*|перв[\p{L}]*|втор[\p{L}]*|трет[\p{L}]*)\s+трейлер|геймплейн[\p{L}]*\s+трейлер|(?:перенос|перенес|перенёс|отмен|выш[еёллаи]|релиз|предзаказ|системн[\p{L}]*\s+требовани|цен[аыуе]|крупн[\p{L}]*\s+обновлени)|верси[\p{L}]*\s+(?:для\s+)?ПК)/iu;
+function newsSlug(url){try{return decodeURIComponent(new URL(url).pathname).replace(/[-_/]+/g,' ');}catch{return '';}}
+export function isGtaSix(article){
+ const title=String(article?.title||''),lead=String(article?.description||'').slice(0,540);
+ if(GTA_SIX.test(title+' '+newsSlug(article?.url)))return true;
+ // A different game compared to GTA VI is not itself GTA VI news.
+ if(/\b(?:like|unlike|inspired by|compared to|before|rival|competitor|instead of)\s+(?:GTA|Grand Theft Auto)\b/i.test(lead))return false;
+ return GTA_SIX.test(lead)&&!REAL_GAME_HEADLINE.test(title);
+}
+export function gtaAllowance(history){
+ if(!Array.isArray(history))return false;
+ const recent=history.slice(0,19);
+ return recent.length>=9&&!recent[0]?.gta&&recent.filter(x=>x?.gta).length+1<=Math.floor((recent.length+1)/10);
+}
+
+export function excludedContent(title,description='',url=''){
+ const t=String(title||'').replace(/[\u2010-\u2015]/g,'-');
+ const d=String(description||'').replace(/[\u2010-\u2015]/g,'-');
+ const lead=d.split(/(?:[.!?]\s+|\n)/u).slice(0,2).join(' ').slice(0,900);
+ let slug='';try{slug=decodeURIComponent(new URL(url).pathname).replace(/[-_/]+/g,' ');}catch{}
+ // Any soundtrack-centered headline is excluded, including game soundtracks.
+ if(MUSIC_EXPLICIT.test(t)||MUSIC_SUBJECT.test(t)||OTHER_MUSIC_EVENT.test(t))return 'music_content';
+ if(INSTRUCTIONAL.test(t)||INSTRUCTIONAL.test(slug))return 'gameplay_guide';
+ if(STORY_ANALYSIS.test(t)||STORY_ANALYSIS.test(slug)||RELATIONSHIP_FOCUS.test(t))return 'story_analysis';
+ if(creatorAnecdote(t)||creatorAnecdote(slug))return 'creator_anecdote';
+ if(!REAL_GAME_HEADLINE.test(t)){
+  if(MUSIC_SUBJECT.test(lead)||MUSIC_FOCUS.test(lead)&&OTHER_MUSIC.test(t)||OTHER_MUSIC_EVENT.test(lead)||MUSIC_EXPLICIT.test(slug))return 'music_content';
+  if(INSTRUCTIONAL.test(lead))return 'gameplay_guide';
+  if(STORY_ANALYSIS.test(lead)||RELATIONSHIP_FOCUS.test(lead))return 'story_analysis';
+  if(creatorAnecdote(lead))return 'creator_anecdote';
+ }
+ return null;
+}
+
 export function assessArticle(article){
   const title=String(article?.title||'');
   const body=String(article?.description||'');
@@ -168,6 +223,9 @@ export function assessArticle(article){
   if(has(title,/\b(sponsored|advertorial|opinion|rumor roundup|roundup of deals|best cheap games)\b/i))return {eligible:false,reason:'promotional_or_opinion'};
   // Ordinary merchandise announcements are shop ads, not game releases or gaming hardware.
   if(/\b(?:merch(?:andise)?|plush(?:ies)?|figurines?|collectible(?:s)?|apparel)\b/i.test(title)&&/\b(?:pre[- ]?order|available|shop|store|sale|buy|shipping)\b/i.test(title)&&!/\b(?:gameplay|game update|expansion|game release|new game|trailer)\b/i.test(title))return {eligible:false,reason:'merchandise_promotion'};
+  const excluded=excludedContent(title,body,article.url);
+  if(excluded)return {eligible:false,reason:excluded};
+  if(isGtaSix(article)&&!GTA_EVENT.test(title)&&!GTA_EVENT.test(newsSlug(article.url))&&!/\b(?:free to keep|free weekend|open beta|free demo|free play days|adds? new missions?)\b/i.test(title))return {eligible:false,reason:'minor_gta_news'};
   if(offTopicProduct(title,body))return {eligible:false,reason:'non_gpu_product'};
   if(offTopicTechnology(title,body,article.source))return {eligible:false,reason:'non_game_technology'};
   const screen=screenTopic(title,body);
