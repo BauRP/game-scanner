@@ -88,3 +88,37 @@ test('GTA cap reads ledger and fails closed; attempts are recorded before public
  assert.equal(await recordGtaAttempt(db,story('GTA VI release date announced'),Date.now()),false);
  assert.equal(await gtaBudget({prepare(){throw Error('offline');}}),false);
 });
+
+test('personal creator footage and small modding experiments are not news',()=>{
+ const cases=[
+ ['Modder accesses GTA 6 minigame and explores Freedom City in detail','The modder managed to load the Street Trash 3 map and published two videos.'],
+ ['Моддер проник в мини-игру GTA 6 и исследует Фридом-Сити в деталях','Моддер загрузил карту Street Trash 3 и опубликовал два видео.'],
+ ['GTA 6 map exploration','A modder managed to load the map from Street Trash 3 and posted two videos.'],
+ ['YouTuber uploads new Elden Ring gameplay clip','A personal video of their playthrough.'],
+ ['Блогер показал, как прошёл игру','Опубликовал два ролика.'],
+ ['Streamer explores hidden area in Doom','Personal gameplay footage.'],
+ ['Fan discovers secret room in Resident Evil','A personal discovery.'],
+ ['Watch a player explore the GTA VI map','New video.'],
+ ['Doom let’s play','Personal gameplay video.']
+ ];
+ for(const [title,desc] of cases)assert.equal(assessArticle(story(title,desc)).reason,'creator_anecdote',title);
+ const good=[
+ ['New RPG gameplay trailer revealed','The developer published the official trailer.'],
+ ['New standalone indie game announced','A solo developer created a new adventure.'],
+ ['Doom free weekend','Players can complete missions for free this weekend.'],
+ ['GTA VI official trailer revealed','Rockstar published the official trailer.'],
+ ['Doom major update released','Players discover new locations in the expansion.']
+ ];
+ for(const [title,desc] of good)assert.equal(assessArticle(story(title,desc)).eligible,true,title);
+});
+test('creator stories cannot be transformed into ordinary news by the models or final sender',async()=>{
+ const item=story('Modder explores GTA 6 minigame','The modder posted two videos.'),ok=story('New game trailer revealed');
+ const safe={headline:'Новый трейлер игры',body:'Разработчики представили игровой процесс.'};
+ const bad={headline:'Моддер исследует скрытую карту',body:'Опубликовал два видео.'};
+ assert.throws(()=>verifyDraft(safe,item),/creator_anecdote/);
+ assert.throws(()=>verifyDraft(bad,ok),/creator_anecdote/);
+ assert.throws(()=>composePost(bad,ok),/creator_anecdote/);
+ let calls=0;
+ await assert.rejects(publishPost(safe,item,{},async()=>{calls++;throw Error('must not send');}),/creator_anecdote/);
+ assert.equal(calls,0);
+});
