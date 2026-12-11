@@ -24,7 +24,8 @@ export async function recordMembershipEvent(update,env){
  if(!env.ADMIN_KEY||!env.DB)return;
  const e=membershipEvent(update,env.TELEGRAM_CHAT_ID);if(!e)return;
  await initMembershipJournal(env.DB);
- await env.DB.prepare("INSERT OR IGNORE INTO channel_membership_events(update_id,event_at,display_name,action) VALUES (?,?,?,?)").bind(e.update_id,e.event_at,e.display_name,e.action).run();
+ const result=await env.DB.prepare("INSERT OR IGNORE INTO channel_membership_events(update_id,event_at,display_name,action) VALUES (?,?,?,?)").bind(e.update_id,e.event_at,e.display_name,e.action).run();
+ return Number(result?.meta?.changes||0)===1;
 }
 export async function membershipReport(env,fetchFn=fetch){
  if(!env.ADMIN_KEY||!env.DB)throw Error('Unavailable');
