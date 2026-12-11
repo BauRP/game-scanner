@@ -1,4 +1,4 @@
-import {syncMembershipJournal} from './membership-sync.js';
+import {membershipWebhookInfo,MEMBERSHIP_ORIGIN} from './membership-sync.js';
 import {recordMembershipEvent} from './membership.js';
 import {TOPICS,preferenceBonus,digestCaption} from './channel-features.js';
 import {telegramCall} from './telegram.js';
@@ -99,7 +99,7 @@ export async function processUpdate(update,env,fetchFn=fetch){
   await env.DB.prepare("UPDATE audience_polls SET votes_json=?,update_id=? WHERE poll_id=? AND update_id<?").bind(JSON.stringify(p.options.map(x=>x.voter_count)),update.update_id,p.id,update.update_id).run();
  }
 }
-export async function receiveWebhook(request,env,fetchFn=fetch,ctx=null){
+export async function receiveWebhook(request,env,fetchFn=fetch){
  if(!env.TELEGRAM_BOT_TOKEN||!env.DB)return new Response('Unavailable',{status:503});
  if(request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==await webhookSecret(env.TELEGRAM_BOT_TOKEN))return new Response('Forbidden',{status:403});
  try{
@@ -107,16 +107,25 @@ export async function receiveWebhook(request,env,fetchFn=fetch,ctx=null){
   let body='',size=0;const decoder=new TextDecoder();
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)return new Response('Too large',{status:413});body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});}
   let update;try{update=JSON.parse(body);}catch{return new Response('Bad request',{status:400});}
-  const changed=await processUpdate(update,env,fetchFn);
-  // D1 is authoritative. Never retry the Telegram event because GitHub is unavailable.
-  if(changed===true&&env.MEMBERSHIP_GITHUB_TOKEN&&typeof ctx?.waitUntil==='function')ctx.waitUntil(syncMembershipJournal(env,fetchFn));
-  return new Response('OK');
+  await processUpdate(update,env,fetchFn);return new Response('OK');
  }catch{return new Response('Retry',{status:503});}
 }
-export async function setupWebhook(env,origin,fetchFn=fetch){
+export async function setupWebhook(env,origin,fetchFn=fetch,existingUpdates=[]){
  if(!env.TELEGRAM_BOT_TOKEN||!env.DB||!/^https:\/\/[a-z0-9.-]+$/i.test(origin))return false;
- const r=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/setWebhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:origin+'/telegram-webhook',secret_token:await webhookSecret(env.TELEGRAM_BOT_TOKEN),allowed_updates:['message','message_reaction_count','poll',...(env.ADMIN_KEY?['chat_member']:[])],max_connections:1,drop_pending_updates:false}),signal:AbortSignal.timeout(12000)});
+ const r=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/setWebhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:origin+'/telegram-webhook',secret_token:await webhookSecret(env.TELEGRAM_BOT_TOKEN),allowed_updates:[...new Set(['message','message_reaction_count','poll',...(env.ADMIN_KEY?['chat_member']:[]),...existingUpdates.filter(x=>typeof x==='string'&&/^[a-z_]{1,48}$/.test(x))])],max_connections:1,drop_pending_updates:false}),signal:AbortSignal.timeout(12000)});
  const data=await r.json().catch(()=>null);return r.ok&&data?.ok===true&&data.result===true;
+}
+// Existing authorized bot: subscribe to membership events without replacing another webhook.
+export async function ensureMembershipTracking(env,fetchFn=fetch){
+ if(!env.ADMIN_KEY||!env.DB||!env.TELEGRAM_CHAT_ID||!env.TELEGRAM_BOT_TOKEN)return 'not_configured';
+ const info=await membershipWebhookInfo(env,fetchFn);
+ if(!info)return 'unavailable';
+ const target=MEMBERSHIP_ORIGIN+'/telegram-webhook';
+ if(info.url&&info.url!==target)return 'other_webhook';
+ if(info.url===target&&Array.isArray(info.allowed_updates)&&info.allowed_updates.includes('chat_member'))return 'enabled';
+ try{
+  return await setupWebhook(env,MEMBERSHIP_ORIGIN,fetchFn,Array.isArray(info.allowed_updates)?info.allowed_updates:[])?'enabled':'setup_failed';
+ }catch{return 'setup_failed';}
 }
 export async function sendPrivateBatch(env,now,fetchFn=fetch){
  if(env.PUBLISH_ENABLED!=='true'||!env.DB||!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return 0;
