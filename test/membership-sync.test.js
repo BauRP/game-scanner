@@ -1,53 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {syncMembershipJournal,JOURNAL_REPO} from '../src/membership-sync.js';
-const at=Date.parse('2026-12-11T00:00:00Z');
-const repo={private:true,visibility:'private',id:123,full_name:JOURNAL_REPO,default_branch:'main',archived:false,fork:false};
-const db={prepare(sql){return {run:async()=>({}),all:async()=>({results:[{display_name:'Тестовый участник',action:'left',event_at:1700000000}]})};}};
-const env={DB:db,ADMIN_KEY:'admin-test',TELEGRAM_BOT_TOKEN:'telegram-test',TELEGRAM_CHAT_ID:'@gamescannews',MEMBERSHIP_GITHUB_TOKEN:'github-test'};
-const json=(obj,status=200)=>Response.json(obj,{status});
-function mock({target=repo,second=target,previous,writeStatus=201,count=16}={}){
- let reads=0;const calls=[];
- const fetch=async(url,opt)=>{
+import {departureSummary,MEMBERSHIP_ORIGIN} from '../src/membership-sync.js';
+import {ensureMembershipTracking,webhookSecret} from '../src/audience.js';
+import {shortDisplayName} from '../src/membership.js';
+import worker from '../src/index.js';
+const now=Date.parse('2026-12-11T00:00:00Z');
+const db={prepare(sql){return {run:async()=>({}),first:async()=>{assert.match(sql,/WHERE action='left'/);return {display_name:'Андрей Фамилия',event_at:1700000000};}};}};
+const env={DB:db,ADMIN_KEY:'admin-test',TELEGRAM_BOT_TOKEN:'telegram-test',TELEGRAM_CHAT_ID:'@gamescannews'};
+function telegram(info={url:MEMBERSHIP_ORIGIN+'/telegram-webhook',allowed_updates:['message','chat_member']}){
+ const calls=[];
+ return {calls,fetch:async(url,opt)=>{
   calls.push({url,opt});
-  if(url.includes('api.telegram.org')){
-   assert.equal(opt.redirect,'error');
-   if(url.endsWith('/getChatMemberCount'))return json({ok:true,result:count});
-   if(url.endsWith('/getWebhookInfo'))return json({ok:true,result:{url:'https://worker.test/telegram-webhook',allowed_updates:['chat_member']}});
-   assert.fail('must never send a Telegram message');
-  }
-  assert.equal(opt.headers.Authorization,'Bearer github-test');assert.equal(opt.redirect,'error');
-  if(url.endsWith('/'+JOURNAL_REPO))return json(++reads===1?target:second);
-  if(url.endsWith('?ref=main'))return previous?json({type:'file',sha:'a'.repeat(40),encoding:'base64',content:Buffer.from(JSON.stringify(previous)).toString('base64')}):json({},404);
-  if(opt.method==='PUT')return json({},writeStatus);
-  assert.fail('unexpected request');
- };
- return {fetch,calls};
+  assert.match(url,/^https:\/\/api\.telegram\.org\/bottelegram-test\//);
+  if(url.endsWith('/getWebhookInfo'))return Response.json({ok:true,result:info});
+  if(url.endsWith('/getChatMemberCount'))return Response.json({ok:true,result:16});
+  if(url.endsWith('/setWebhook'))return Response.json({ok:true,result:true});
+  assert.fail('must never send a message');
+ }};
 }
-test('private export fails closed without configuration or with a public repository',async()=>{
- assert.equal((await syncMembershipJournal({...env,MEMBERSHIP_GITHUB_TOKEN:''},async()=>assert.fail('network'),at)).status,'not_configured');
- const f=mock({target:{...repo,private:false,visibility:'public'}});
- assert.equal((await syncMembershipJournal(env,f.fetch,at)).status,'unsafe_destination');
- assert.equal(f.calls.length,1);
- const g=mock({second:{...repo,private:false,visibility:'public'}});
- assert.equal((await syncMembershipJournal(env,g.fetch,at)).status,'unsafe_destination');
- assert.equal(g.calls.some(x=>x.opt.method==='PUT'),false);
+test('minimal departure summary never returns surname, profile, credentials, or other members',async()=>{
+ const f=telegram(),d=await departureSummary(env,f.fetch,now);
+ assert.deepEqual(d,{service:'game-scanner',as_of:new Date(now).toISOString(),tracking:'enabled',last_departure:'Андрей',departure_day:'2023-11-15',subscriber_count:16});
+ assert.doesNotMatch(JSON.stringify(d),/Фамилия|username|user_id|telegram-test|admin-test|gamescannews/);
+ assert.equal(f.calls.length,2);
+ for(const value of ['@name','https://example.org','12345','🙂',''])assert.equal(shortDisplayName(value),null);
+ assert.equal(shortDisplayName('Семён Иванов'),'Семён');
 });
-test('sync writes only names, events, time and count to the designated private file',async()=>{
- const f=mock();assert.equal((await syncMembershipJournal(env,f.fetch,at)).status,'synced');
- const w=f.calls.find(x=>x.opt.method==='PUT');assert.ok(w.url.endsWith('/contents/membership-journal.json'));
- const body=JSON.parse(w.opt.body);const snapshot=JSON.parse(Buffer.from(body.content,'base64').toString('utf8'));
- assert.equal(snapshot.as_of,new Date(at).toISOString());assert.equal(snapshot.subscriber_count,16);assert.equal(snapshot.membership_events_enabled,true);
- assert.deepEqual(snapshot.events,[{name:'Тестовый участник',event:'left',time:'2023-11-14T22:13:20.000Z'}]);
- assert.doesNotMatch(JSON.stringify(snapshot),/telegram-test|github-test|admin-test|username|chat_id|user_id/);
- assert.equal(body.branch,'main');assert.equal(body.sha,undefined);
- const again=mock({previous:snapshot});
- assert.equal((await syncMembershipJournal(env,again.fetch,at+1000)).status,'unchanged');
- assert.equal(again.calls.some(x=>x.opt.method==='PUT'),false);
- const conflict=mock({previous:snapshot,count:15,writeStatus:409});
- assert.equal((await syncMembershipJournal(env,conflict.fetch,at+1000)).status,'retry_later');
- assert.equal(JSON.parse(conflict.calls.find(x=>x.opt.method==='PUT').opt.body).sha,'a'.repeat(40));
+test('empty journal and missing configuration never fabricate departures',async()=>{
+ const f=telegram({url:'',allowed_updates:[]});
+ const empty={prepare(){return {run:async()=>({}),first:async()=>null};}};
+ const d=await departureSummary({...env,DB:empty},f.fetch,now);
+ assert.equal(d.tracking,'not_enabled');assert.equal(d.last_departure,null);
+ assert.equal((await departureSummary({},async()=>assert.fail('network'),now)).tracking,'not_configured');
+ const unavailable=await departureSummary({...env,DB:{prepare(){throw Error('offline');}}},f.fetch,now);
+ assert.equal(unavailable.tracking,'storage_unavailable');assert.equal(unavailable.last_departure,null);
+ const res=await worker.fetch(new Request('https://worker.test/chatgpt-departure',{method:'POST'}),{});
+ assert.equal(res.status,405);
+ const get=await worker.fetch(new Request('https://worker.test/chatgpt-departure'),{});
+ assert.equal(get.headers.get('X-Robots-Tag'),'noindex, nofollow, noarchive');
+ assert.equal((await get.json()).tracking,'not_configured');
 });
-test('private sync retries safely and reports errors without names',async()=>{
- assert.deepEqual(await syncMembershipJournal(env,async()=>{throw Error('network unavailable');},at),{status:'sync_unavailable'});
+test('automatic setup enables only the existing bot webhook, preserves existing update types',async()=>{
+ const f=telegram({url:MEMBERSHIP_ORIGIN+'/telegram-webhook',allowed_updates:['message','poll_answer']});
+ assert.equal(await ensureMembershipTracking(env,f.fetch),'enabled');
+ const payload=JSON.parse(f.calls[1].opt.body);
+ assert.equal(payload.url,MEMBERSHIP_ORIGIN+'/telegram-webhook');assert.equal(payload.secret_token,await webhookSecret(env.TELEGRAM_BOT_TOKEN));
+ assert.equal(payload.drop_pending_updates,false);assert.ok(payload.allowed_updates.includes('chat_member'));assert.ok(payload.allowed_updates.includes('poll_answer'));
+ const active=telegram();assert.equal(await ensureMembershipTracking(env,active.fetch),'enabled');assert.equal(active.calls.length,1);
+ const other=telegram({url:'https://other.test/webhook',allowed_updates:['message']});
+ assert.equal(await ensureMembershipTracking(env,other.fetch),'other_webhook');assert.equal(other.calls.length,1);
+ const fresh=telegram({url:'',allowed_updates:[]});assert.equal(await ensureMembershipTracking(env,fresh.fetch),'enabled');assert.equal(fresh.calls.length,2);
+ assert.equal(await ensureMembershipTracking({},async()=>assert.fail('network')),'not_configured');
 });

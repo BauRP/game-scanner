@@ -1,0 +1,49 @@
+name: Membership read
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'src/membership.js'
+      - 'src/membership-sync.js'
+      - 'src/audience.js'
+      - '.github/workflows/membership-read.yml'
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read latest departure (no Telegram posts)
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, datetime, unicodedata
+          url = 'https://game-scanner.bikobaur.workers.dev/chatgpt-departure'
+          try:
+              with urllib.request.urlopen(url, timeout=20) as response:
+                  data = json.load(response)
+              if data.get('service') != 'game-scanner':
+                  raise ValueError('unexpected service')
+              stamp = datetime.datetime.fromisoformat(data['as_of'].replace('Z','+00:00'))
+              if abs((datetime.datetime.now(datetime.timezone.utc)-stamp).total_seconds())>300:
+                  raise ValueError('stale response')
+              name=data.get('last_departure')
+              if not isinstance(name,str) or not 1<=len(name)<=32 or not name[0].isalpha() or any(not (c.isalpha() or unicodedata.category(c).startswith('M') or c in "-’'") for c in name):
+                  name=None
+              status=data.get('tracking')
+              if status not in ('enabled','not_enabled','not_configured','storage_unavailable','unknown'):
+                  raise ValueError('unexpected tracking status')
+              count=data.get('subscriber_count')
+              day=data.get('departure_day')
+              try:
+                  day=datetime.date.fromisoformat(day).isoformat()
+              except (ValueError,TypeError):
+                  day=None
+              print('MEMBERSHIP_SUMMARY '+json.dumps({'as_of':stamp.isoformat(),'tracking':status,'last_departure':name,'departure_day':day if name else None,'subscriber_count':count if type(count) is int and count>=0 else None},ensure_ascii=False))
+          except Exception:
+              print('MEMBERSHIP_SUMMARY unavailable; no departure can be inferred')
+              raise SystemExit(1)
+          PY

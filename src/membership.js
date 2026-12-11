@@ -1,6 +1,12 @@
 const CREATE="CREATE TABLE IF NOT EXISTS channel_membership_events (update_id INTEGER NOT NULL, event_at INTEGER NOT NULL, display_name TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('joined','left','removed')), PRIMARY KEY(update_id,event_at))";
 const INDEX="CREATE INDEX IF NOT EXISTS idx_channel_membership_time ON channel_membership_events(event_at DESC,update_id DESC)";
 export async function initMembershipJournal(db){await db.prepare(CREATE).run();await db.prepare(INDEX).run();}
+// Only the first name-like token, never a surname field, handle, URL or arbitrary text.
+export function shortDisplayName(value){
+ if(typeof value!=='string')return null;
+ const name=value.normalize('NFC').trim().split(/\s+/u)[0];
+ return name&&name.length<=32&&/^\p{L}[\p{L}\p{M}]*(?:[-’'][\p{L}\p{M}]+)*$/u.test(name)?name:null;
+}
 function memberState(member){
  if(['creator','administrator','member'].includes(member?.status))return true;
  if(member?.status==='restricted'&&typeof member.is_member==='boolean')return member.is_member;
@@ -15,7 +21,7 @@ export function membershipEvent(update,configured){
  if(!Number.isSafeInteger(update.update_id)||update.update_id<0||!Number.isSafeInteger(e.date)||e.date<=0||e.date>Math.floor(Date.now()/1000)+300)return null;
  const before=memberState(old),after=memberState(next),u=next?.user;
  if(before===null||after===null||before===after||!u||u.is_bot!==false||!Number.isSafeInteger(u.id)||u.id!==old?.user?.id)return null;
- const name=[u.first_name,u.last_name].filter(v=>typeof v==='string').join(' ').replace(/[\p{Cc}\p{Cf}]/gu,'').replace(/\s+/gu,' ').trim().slice(0,160);
+ const name=shortDisplayName(u.first_name);
  if(!name)return null;
  const action=after?'joined':next.status==='kicked'||(Number.isSafeInteger(e.from?.id)&&e.from.id!==u.id)?'removed':'left';
  return {update_id:update.update_id,event_at:e.date,display_name:name,action};
