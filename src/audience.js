@@ -1,3 +1,4 @@
+import {syncMembershipJournal} from './membership-sync.js';
 import {recordMembershipEvent} from './membership.js';
 import {TOPICS,preferenceBonus,digestCaption} from './channel-features.js';
 import {telegramCall} from './telegram.js';
@@ -82,7 +83,7 @@ async function privateUpdate(update,env,fetchFn){
 }
 export async function processUpdate(update,env,fetchFn=fetch){
  if(!Number.isSafeInteger(update?.update_id)||!env.DB)return;
- if(update.chat_member){await recordMembershipEvent(update,env);return;}
+ if(update.chat_member)return recordMembershipEvent(update,env);
  if(update.message){await privateUpdate(update,env,fetchFn);return;}
  if(update.message_reaction_count){
   const r=update.message_reaction_count;
@@ -98,7 +99,7 @@ export async function processUpdate(update,env,fetchFn=fetch){
   await env.DB.prepare("UPDATE audience_polls SET votes_json=?,update_id=? WHERE poll_id=? AND update_id<?").bind(JSON.stringify(p.options.map(x=>x.voter_count)),update.update_id,p.id,update.update_id).run();
  }
 }
-export async function receiveWebhook(request,env,fetchFn=fetch){
+export async function receiveWebhook(request,env,fetchFn=fetch,ctx=null){
  if(!env.TELEGRAM_BOT_TOKEN||!env.DB)return new Response('Unavailable',{status:503});
  if(request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==await webhookSecret(env.TELEGRAM_BOT_TOKEN))return new Response('Forbidden',{status:403});
  try{
@@ -106,7 +107,10 @@ export async function receiveWebhook(request,env,fetchFn=fetch){
   let body='',size=0;const decoder=new TextDecoder();
   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)return new Response('Too large',{status:413});body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}finally{await reader.cancel().catch(()=>{});}
   let update;try{update=JSON.parse(body);}catch{return new Response('Bad request',{status:400});}
-  await processUpdate(update,env,fetchFn);return new Response('OK');
+  const changed=await processUpdate(update,env,fetchFn);
+  // D1 is authoritative. Never retry the Telegram event because GitHub is unavailable.
+  if(changed===true&&env.MEMBERSHIP_GITHUB_TOKEN&&typeof ctx?.waitUntil==='function')ctx.waitUntil(syncMembershipJournal(env,fetchFn));
+  return new Response('OK');
  }catch{return new Response('Retry',{status:503});}
 }
 export async function setupWebhook(env,origin,fetchFn=fetch){

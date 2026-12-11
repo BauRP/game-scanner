@@ -1,3 +1,4 @@
+import {syncMembershipJournal} from './membership-sync.js';
 import {membershipPage,membershipReport} from './membership.js';
 import {commissionOnce,commissioningStatus} from './commissioning.js';
 import {photoCandidates} from './photo-selection.js';
@@ -171,6 +172,8 @@ export default {
     const now=Date.now();
     // Do not replay delayed triggers from an already elapsed hour.
     if(Number.isFinite(event?.scheduledTime)&&Math.floor(event.scheduledTime/3600000)!==Math.floor(now/3600000))return;
+    // Reuse an existing hourly trigger to retry private sync and refresh its timestamp.
+    if(retry&&env.MEMBERSHIP_GITHUB_TOKEN)ctx.waitUntil(syncMembershipJournal(env));
     const work=(async()=>{
       if(retry){const history=await cycleHistory(env.DB);if(!history.available||!history.lastCycle||history.lastCycle.hourKey!==new Date(now).toISOString().slice(0,13)||!['ai_unavailable','feed_unavailable','no_fresh_articles','no_new_articles'].includes(history.lastCycle.status)){await sendPrivateBatch(env,now);return {status:'retry_not_needed'};}}
       if(env.PUBLISH_ENABLED!=='true'&&env.COMMISSION_ONCE==='true')return commissionOnce(env);
@@ -190,9 +193,9 @@ export default {
     ctx.waitUntil(work.then(async result=>{if(result.status!=='retry_not_needed')await recordCycle(env.DB,now,result);console.log('Game Scanner:',JSON.stringify(result));})
       .catch(async e=>{await recordCycle(env.DB,now,{status:'cycle_error'});console.error('Scheduled cycle failed:',String(e?.message||e).slice(0,140));}));
   },
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     const url=new URL(request.url);
-    if(url.pathname==='/telegram-webhook'&&request.method==='POST')return receiveWebhook(request,env);
+    if(url.pathname==='/telegram-webhook'&&request.method==='POST')return receiveWebhook(request,env,fetch,ctx);
     if(url.pathname==='/membership-journal'){
       const headers={'Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'};
       if(request.method==='GET')return new Response(membershipPage,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
@@ -202,7 +205,7 @@ export default {
     }
     if(url.pathname==='/telegram-setup'&&request.method==='POST'){
       if(!await authorizedTool(request,env))return new Response('Unauthorized',{status:401});
-      try{return Response.json({configured:await setupWebhook(env,url.origin)});}catch{return Response.json({configured:false},{status:503});}
+      try{const configured=await setupWebhook(env,url.origin);if(configured&&env.MEMBERSHIP_GITHUB_TOKEN&&typeof ctx?.waitUntil==='function')ctx.waitUntil(syncMembershipJournal(env));return Response.json({configured});}catch{return Response.json({configured:false},{status:503});}
     }
     if(url.pathname==='/telegram-setup'&&request.method==='GET')return new Response('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Game Scanner — подключение уведомлений</title><h1>Подключение личных уведомлений, реакций и журнала подписчиков</h1><p><a href="/membership-journal">Открыть журнал</a></p><form method="post"><label>Ключ администратора <input name="admin_key" type="password" required autocomplete="off"></label><button>Подключить Telegram</button></form></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
     if(request.method==='POST'&&['/ai-preview','/ai-preview-image','/test-message'].includes(url.pathname)&&!await authorizedTool(request,env))return new Response('Unauthorized',{status:401});

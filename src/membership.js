@@ -24,7 +24,8 @@ export async function recordMembershipEvent(update,env){
  if(!env.ADMIN_KEY||!env.DB)return;
  const e=membershipEvent(update,env.TELEGRAM_CHAT_ID);if(!e)return;
  await initMembershipJournal(env.DB);
- await env.DB.prepare("INSERT OR IGNORE INTO channel_membership_events(update_id,event_at,display_name,action) VALUES (?,?,?,?)").bind(e.update_id,e.event_at,e.display_name,e.action).run();
+ const result=await env.DB.prepare("INSERT OR IGNORE INTO channel_membership_events(update_id,event_at,display_name,action) VALUES (?,?,?,?)").bind(e.update_id,e.event_at,e.display_name,e.action).run();
+ return Number(result?.meta?.changes||0)===1;
 }
 export async function membershipReport(env,fetchFn=fetch){
  if(!env.ADMIN_KEY||!env.DB)throw Error('Unavailable');
@@ -34,7 +35,7 @@ export async function membershipReport(env,fetchFn=fetch){
  let count=null;try{
   // Count is an integer, not a Telegram message; leave the delivery validator unchanged.
   if(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID){
-   const response=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/getChatMemberCount',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID}),signal:AbortSignal.timeout(12000)});
+   const response=await fetchFn('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/getChatMemberCount',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID}),signal:AbortSignal.timeout(12000)});
    const payload=await response.json();
    if(response.ok&&payload?.ok===true&&Number.isSafeInteger(payload.result)&&payload.result>=0)count=payload.result;
   }
